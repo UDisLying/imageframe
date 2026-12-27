@@ -1,0 +1,84 @@
+mixin pageHeader(title, subtitle)
+    header.page-header
+        div
+            h1= title
+            if subtitle
+                p= subtitle
+        if block
+            .page-actions
+                block
+
+mixin libraryTabs(active)
+    nav.segmented.mb-3
+        a(href='/image' class={active: active === 'photos'})
+            i.bi.bi-images
+            |  #{__('Photos')}
+        a(href='/directory' class={active: active === 'folders'})
+            i.bi.bi-folder2
+            |  #{__('Directories')}
+
+mixin cover(folder)
+    if folder.cover
+        img(src='/image/thumbnail/' + encodeURIComponent(folder.name) + '/' + encodeURIComponent(folder.cover) alt='' loading='lazy')
+    else
+        i.bi.bi-folder
+
+mixin folderPicker(folders, selected, name)
+    if folders.length
+        .folder-picker
+            each folder in folders
+                label.folder-option
+                    input(type='checkbox' name=name value=folder.name checked=selected.includes(folder.name))
+                    span.thumb
+                        +cover(folder)
+                    span.name= folder.name
+                    span.count= folder.count
+    else
+        p.text-secondary.mb-0
+            = __('NoFolders') + ' '
+            a(href='/directory')= __('CreateDirectory')
+
+mixin switchRow(name, label, icon, checked)
+    label.switch-row
+        span
+            i.bi(class='bi-' + icon)
+            |  #{label}
+        span.form-check.form-switch.m-0
+            input.form-check-input(type='checkbox' role='switch' name=name checked=checked)
+
+mixin numberField(label, name, value, min, max, unit)
+    label.field
+        span.field-label= label
+        span.input-group
+            input.form-control(type='number' inputmode='numeric' name=name value=value min=min max=max autocomplete='off')
+            span.input-group-text= unit
+
+mixin player()
+    section.panel.player(data-player data-has-folders=String(hasSelection))
+        .player-screen
+            img(data-player-image alt=__('NowShowing') hidden)
+            .player-placeholder(data-player-placeholder)
+                i.bi.bi-image
+                span(data-player-hint)= __('Loading')
+                a.player-help(
+                    data-player-help
+                    href='https://github.com/zMoooooritz/imageframe#advanced-features'
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    hidden
+                )= __('PreviewSetupHelp')
+            span.state-badge(data-player-state) …
+        .player-info
+            strong(data-player-title hidden)
+            span(data-player-meta hidden)
+        .transport
+            button.btn-round(type='button' data-player-action='statusline' title=__('StatusLine') aria-label=__('StatusLine') disabled)
+                i.bi.bi-info-circle
+            button.btn-round(type='button' data-player-action='prev' title=__('Previous') aria-label=__('Previous') disabled)
+                i.bi.bi-skip-start-fill
+            button.btn-round.btn-round-primary(type='button' data-player-action='toggle' title=__('Start') aria-label=__('Start'))
+                i.bi.bi-play-fill
+            button.btn-round(type='button' data-player-action='next' title=__('Next') aria-label=__('Next') disabled)
+                i.bi.bi-skip-end-fill
+            button.btn-round(type='button' data-player-action='stop' title=__('Stop') aria-label=__('Stop'))
+                i.bi.bi-stop-fill

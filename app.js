@@ -30,7 +30,6 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 const config = require('./util/config');
-const scheduler = require('./util/scheduler');
 const system = require('./util/system');
 
 const indexRouter = require('./routes/index');
@@ -55,6 +54,8 @@ app.set('view engine', 'pug');
 
 // directory structure setup
 fs.mkdirSync(config.getContainersPath(), { recursive: true });
+// Remove uploads left behind by an interrupted restart.
+fs.rmSync(config.getTmpImagePath(), { recursive: true, force: true });
 fs.mkdirSync(config.getTmpImagePath(), { recursive: true });
 fs.mkdirSync(config.getSettingsPath(), { recursive: true });
 
@@ -102,16 +103,15 @@ app.use(function(req, res, next) {
     next(createError(404));
 });
 
-app.use(function(err, req, res) {
+app.use(function(err, req, res, next) {
+    if (res.headersSent) {
+        return next(err);
+    }
     res.locals.message = err.message;
     res.locals.error = req.app.get('env') === 'development' ? err : {};
 
     res.status(err.status || 500);
     res.render('error', { title: res.__('Error') });
 });
-
-(async() => {
-    await scheduler.init();
-})();
 
 module.exports = app;

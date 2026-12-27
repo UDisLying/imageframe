@@ -1,68 +1,89 @@
+include mixins
+
+-
+    const navItems = [
+        { id: 'home', href: '/', icon: 'house', activeIcon: 'house-fill', label: __('Home') },
+        { id: 'library', href: '/image', icon: 'images', activeIcon: 'images', label: __('Photos') },
+        { id: 'slide', href: '/slide', icon: 'play-btn', activeIcon: 'play-btn-fill', label: __('Slideshow') },
+        { id: 'automation', href: '/automation', icon: 'calendar-week', activeIcon: 'calendar-week-fill', label: __('Schedule') },
+        { id: 'system', href: '/system', icon: 'sliders', activeIcon: 'sliders', label: __('System') },
+    ];
+    const clientStrings = [
+        'Delete', 'DeleteImages', 'ImagesDeleteConfirm', 'DirectoryRenameDuplicate', 'FilesSkipped', 'Hours',
+        'CheckingPreview', 'Loading', 'LocalTime', 'NoLogs', 'NoPhotos', 'NoPreview', 'NoSearchResults',
+        'NothingPlaying', 'Paused', 'Pause/Resume', 'PhotoCount', 'PhotoSearchResults', 'Playing', 'PreviewUnavailable',
+        'RequestFailed', 'Saved', 'ScreenTurnedOff', 'ScreenTurnedOn', 'SelectDirectoryFirst', 'SelectedCount',
+        'SlideshowStarted', 'Start', 'Stopped', 'UnsavedChanges', 'UploadInto', 'UploadFailed',
+        'UploadPreparing', 'UploadSending', 'UploadProcessing', 'UploadNetworkError', 'UploadTooLarge',
+        'UploadRequestInvalid', 'CheckingForUpdates', 'Connectivity', 'ConnectivityDesc', 'DeviceDetails',
+        'DeviceDetailsDesc', 'LogsUnavailable', 'LogsUpdated', 'MetricsLoading', 'MetricsUnavailable',
+        'MetricsUpdated', 'NetworkDownload', 'NetworkUpload', 'Performance', 'PerformanceDesc',
+        'SchedulePreviewUnavailable', 'ScheduledStart', 'ScheduledStop', 'TimeZone', 'UpcomingEvents',
+        'NoUpcomingEvents', 'UnsavedSchedulePreview', 'SoftwareUpToDate', 'SoftwareUpdateAvailable',
+        'VersionCheckFailed',
+    ];
+    const strings = Object.fromEntries(clientStrings.map((key) => [key, __(key)]));
+
+mixin navLinks()
+    each item in navItems
+        a(href=item.href class={active: page === item.id} aria-current=(page === item.id ? 'page' : undefined))
+            i.bi(class='bi-' + (page === item.id ? item.activeIcon : item.icon))
+            span= item.label
+
 doctype html
-html(lang='de' data-bs-theme='dark')
+html(lang=getLocale() data-bs-theme='dark')
     head
-        title=title
-        link(rel='stylesheet', href='/stylesheets/style.css')
-        link(rel='stylesheet', href='/assets/vendor/bootstrap/css/bootstrap.min.css')
-        link(rel='stylesheet', href='/assets/vendor/bootstrap/css/bootstrap-icons.min.css')
-        link(rel='stylesheet', href='/assets/vendor/viewerjs/viewer.min.css')
+        meta(charset='utf-8')
+        meta(name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover')
+        meta(name='theme-color' content='#101216')
+        title= title
         link(rel='apple-touch-icon' sizes='180x180' href='/images/apple-touch-icon.png')
         link(rel='icon' type='image/png' sizes='32x32' href='/images/favicon-32x32.png')
         link(rel='icon' type='image/png' sizes='16x16' href='/images/favicon-16x16.png')
         link(rel='icon' href='/images/favicon.svg')
         link(rel='manifest' href='/manifest.json')
         link(rel='mask-icon' href='/images/safari-pinned-tab.svg' color='#5bbad5')
+        link(rel='stylesheet' href='/assets/vendor/bootstrap/css/bootstrap.min.css')
+        link(rel='stylesheet' href='/assets/vendor/bootstrap/css/bootstrap-icons.min.css')
+        link(rel='stylesheet' href='/assets/vendor/viewerjs/viewer.min.css')
+        link(rel='stylesheet' href='/stylesheets/style.css')
+        script(src='/javascripts/theme.js')
+    body(data-i18n=JSON.stringify(strings))
+        header.topbar
+            .shell
+                a.brand(href='/')
+                    img(src='/images/favicon.svg' width='28' height='28' alt='')
+                    span imageframe
+                nav.topnav
+                    +navLinks()
+                button.icon-button(type='button' data-theme-toggle title=__('ToggleTheme') aria-label=__('ToggleTheme'))
+                    i.bi.bi-circle-half
 
-        meta(name='viewport' content='width=device-width, initial-scale=1')
+        main.shell
+            block content
+
+        footer.shell.site-footer
+            span Software-Version: #{__version}
+            span © 2025 Moritz Biering. All Rights Reserved.
+
+        nav.tabbar
+            +navLinks()
+
+        .modal.fade#confirm-modal(tabindex='-1' aria-labelledby='confirm-title' aria-hidden='true')
+            .modal-dialog.modal-dialog-centered
+                .modal-content
+                    .modal-header
+                        h2.modal-title.h5#confirm-title
+                        button.btn-close(type='button' data-bs-dismiss='modal' aria-label=__('Cancel'))
+                    .modal-body#confirm-text
+                    .modal-footer
+                        button.btn.btn-quiet(type='button' data-bs-dismiss='modal')= __('Cancel')
+                        button.btn#confirm-ok(type='button')= __('Yes')
+
+        .toast-stack#toasts(aria-live='polite')
 
         script(src='/assets/vendor/jquery/jquery.min.js')
         script(src='/assets/vendor/bootstrap/js/bootstrap.min.js')
         script(src='/assets/vendor/viewerjs/viewer.min.js')
-        script(src='/javascripts/theme.js')
-    body
-        div(id='content')
-            nav(class='navbar fixed-top' style='background-color: #457B9D')
-                div(class='container-fluid')
-                    a(class='navbar-brand' href='/')
-                        img(src='/images/favicon.svg' width='30' height='30' class='d-inline-block align-top' alt='')
-                        span()  #{title}
-
-            div(class='modal fade' id='modal_fst' tabindex='-1' role='dialog' aria-labelledby='modal_fst_header' aria-hidden='true')
-                div(class='modal-dialog modal-dialog-centered' role='document')
-                    div(class='modal-content')
-                        div(class='modal-header')
-                            h5(class='modal-title' id='modal_fst_header')
-                            button(type='button' class='btn-close' data-bs-dismiss='modal' aria-label='Close')
-                        div(class='modal-body' id='modal_fst_text')
-                        div(class='modal-footer')
-                            button(type='button' class='btn btn-secondary' data-bs-dismiss='modal' id='modal_fst_no')
-                            button(type='button' class='btn btn-primary' id='modal_fst_yes')
-
-            div(class='modal fade' id='modal_snd' tabindex='-1' role='dialog' aria-labelledby='modal_snd_header' aria-hidden='true')
-                div(class='modal-dialog modal-dialog-centered' role='document')
-                    div(class='modal-content')
-                        div(class='modal-header')
-                            h5(class='modal-title' id='modal_snd_header')
-                            button(type='button' class='btn-close' data-bs-dismiss='modal' aria-label='Close')
-                        div(class='modal-body' id='modal_snd_text')
-                        div(class='modal-footer')
-                            button(type='button' class='btn btn-secondary' data-bs-dismiss='modal' id='modal_snd_no')
-                            button(type='button' class='btn btn-primary' id='modal_snd_yes')
-
-            div(class='modal fade' id='modal_trd' tabindex='-1' role='dialog' aria-labelledby='modal_trd_header' aria-hidden='true')
-                div(class='modal-dialog modal-dialog-centered' role='document')
-                    div(class='modal-content')
-                        div(class='modal-header')
-                            h5(class='modal-title' id='modal_trd_header')
-                            button(type='button' class='btn-close' data-bs-dismiss='modal' aria-label='Close')
-                        div(class='modal-body' id='modal_trd_text')
-                        div(class='modal-footer')
-                            button(type='button' class='btn btn-secondary' data-bs-dismiss='modal' id='modal_trd_no')
-                            button(type='button' class='btn btn-primary' id='modal_trd_yes')
-
-            block content
-
-            div(class='container my-5')
-                footer(class='text-center d-flex flex-column flex-md-row justify-content-between align-items-center')
-                    div(class='text-center') Software-Version: #{__version}
-                    div(class='text-center') © 2025 Moritz Biering. All Rights Reserved.
+        script(src='/javascripts/ui.js')
+        block scripts

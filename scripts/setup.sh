@@ -6,6 +6,15 @@ sudo -v
 SCRIPTDIR="$( cd -- "$(dirname "$0")" >/dev/null 2>&1 ; pwd -P )"
 MAINDIR=$(dirname $SCRIPTDIR)
 
+if ! node -e '
+    const { engines } = JSON.parse(require("fs").readFileSync(0));
+    const required = engines.node.replace(/[^0-9.]/g, "");
+    process.exit(process.versions.node.localeCompare(required, undefined, { numeric: true }) < 0 ? 1 : 0);
+' < "$MAINDIR/package.json"; then
+    echo "imageframe needs a newer Node.js, see the requirements in README.md" >&2
+    exit 1
+fi
+
 echo "Enabling automatic login..."
 
 sudo mkdir -p /etc/systemd/system/getty@tty1.service.d/

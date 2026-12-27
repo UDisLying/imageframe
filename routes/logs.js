@@ -1,16 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const fs = require('fs');
 const config = require('../util/config');
+const readLogTail = require('../util/logtail');
 
-router.get('/', function(req, res) {
-    fs.readFile(config.getLogsPath(), 'utf-8', (err, data) => {
-        if (err) {
-            return res.status(500).json({error: 'Unable to read log file', logs: []});
-        }
-        const logLines = data.split('\n');
-        return res.json({ logs: logLines });
-    });
+router.get('/', async function(req, res) {
+    try {
+        const logs = await readLogTail(config.getLogsPath());
+        return res.json({ logs });
+    } catch (error) {
+        return res.status(500).json({ error: 'Unable to read log file', logs: [] });
+    }
 });
 
 module.exports = router;

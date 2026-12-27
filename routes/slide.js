@@ -10,12 +10,16 @@ const slideshow = require('../util/slideshow');
 const upload = multer();
 
 router.get('/', async function(req, res) {
-    res.locals = {
-        imageContainers: storage.listContainers(),
-        data: await data.ModeSlide.Configuration(),
-    };
+    const folders = storage.summarizeContainers();
+    const cfg = await data.ModeSlide.Configuration();
 
-    res.render('slide', { title: res.__('Slideshow') });
+    res.render('slide', {
+        title: res.__('Slideshow'),
+        page: 'slide',
+        folders: folders,
+        data: cfg,
+        hasSelection: folders.some((folder) => cfg.directories.includes(folder.name)),
+    });
 });
 
 router.get('/status', async (req, res) => {
@@ -68,11 +72,11 @@ router.get('/status/stream', (req, res) => {
 router.post('/save', upload.none(), async function(req, res) {
     var ms = data.ModeSlide.FromData(req.body);
 
-    await kvStore.load();
-    var defaults = kvStore.getDefault("defaults", {});
-    defaults["slide"] = ms;
-    kvStore.set("defaults", defaults);
-    await kvStore.save();
+    await kvStore.update((settings) => {
+        const defaults = settings.defaults || {};
+        defaults.slide = ms;
+        settings.defaults = defaults;
+    });
 
     res.json({ success: true, message: 'Settings saved successfully' });
 });
@@ -82,13 +86,14 @@ router.post('/start', upload.none(), async function(req, res) {
     const cfg = await data.ModeSlide.Configuration();
 
     const startEvent = new data.Event(new Date(), data.EventActions.START, { mode: 'slide', data: cfg });
+    scheduler.cancelManualStop();
     scheduler.executeEvent(startEvent);
     if (duration.hours > 0 || duration.minutes > 0) {
         var stopDate = new Date();
         stopDate.setHours(stopDate.getHours() + duration.hours);
         stopDate.setMinutes(stopDate.getMinutes() + duration.minutes);
         const endEvent = new data.Event(stopDate, data.EventActions.STOP, {});
-        scheduler.scheduleEvent(endEvent);
+        scheduler.scheduleManualStop(endEvent);
     }
 
     res.json({ success: true, message: 'Slideshow started successfully' });
@@ -96,6 +101,7 @@ router.post('/start', upload.none(), async function(req, res) {
 
 router.post('/stop', function(req, res) {
     const stopEvent = new data.Event(new Date(), data.EventActions.STOP, {});
+    scheduler.cancelManualStop();
     scheduler.executeEvent(stopEvent);
 
     res.json({ success: true, message: 'Slideshow stopped successfully' });

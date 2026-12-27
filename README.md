@@ -10,18 +10,28 @@ A Node.js server runs in the background, enabling remote control of the image fr
 
 ## Features
 
-1. **Image Management**: Upload, organize, and delete images with folder-based organization
+1. **Image Management**: Upload, organize, search, sort, and delete images with folder-based organization. The library generates cached server-side thumbnails for fast browsing while full-size photos remain available for viewing and slideshows.
 2. **Custom Slideshows**: Create personalized slideshows using images from multiple folders
-3. **Scheduling**: Schedule specific slideshows to play during predefined timeframes
+3. **Scheduling**: Schedule specific slideshows to play during predefined timeframes, with a collapsible seven-day preview using Baden-Württemberg public holidays
 4. **Remote Updates**: Update the software directly from the web interface
 
 ## Preview
 
-| ![Image 1](https://github.com/user-attachments/assets/d32e281d-9585-459e-be0c-06113634185f) | ![Image 2](https://github.com/user-attachments/assets/0451dbf9-e4f1-4ebe-97f0-dcf81d982288) |
-|:-------------------------------------------------------------------------------------------:|:-------------------------------------------------------------------------------------------:|
-| ![Image 3](https://github.com/user-attachments/assets/0ec8c2e3-4583-4668-9cd9-cbae1a32d467) | ![Image 4](https://github.com/user-attachments/assets/f79767ea-603a-4741-b476-9a8a0288305d) |
+### Photos
+
+[![Photo library with folder selection, upload, search, sorting, and image thumbnails](docs/screenshots/photos.webp)](docs/screenshots/photos.webp)
+
+### Schedule
+
+[![Upcoming schedule preview and saved schedules](docs/screenshots/schedule.webp)](docs/screenshots/schedule.webp)
+
+| **Slideshow** | **System** |
+|:---:|:---:|
+| [![Slideshow player with a current image preview, playback controls, and settings](docs/screenshots/slideshow.webp)](docs/screenshots/slideshow.webp) | [![System dashboard with metrics, device details, software status, and logs](docs/screenshots/system.webp)](docs/screenshots/system.webp) |
 
 ## Installation
+
+Requires Node.js 20.9.0 or newer. Releases based on Debian 13 (Trixie) provide a suitable version through `apt`. Bookworm only ships Node.js 18, so install a newer release into `/usr/bin` there (the first path the systemd service searches).
 
 Follow these steps to set up your imageframe:
 
@@ -97,6 +107,9 @@ Install dependencies and set up the imageframe application:
 # Install required packages
 sudo apt install fbida git npm figlet -y
 
+# Must print v20.9.0 or newer
+node --version
+
 # Clone the repository
 git clone https://github.com/zMoooooritz/imageframe ~/imageframe
 
@@ -117,7 +130,7 @@ For users who want additional status information, a modified version of fbida is
 2. Install the necessary dependencies
 3. Replace the system fbida with the enhanced version
 
-This modification provides a richer user experience but is not required for basic functionality.
+This modification provides a richer user experience but is not required for basic functionality. The web player detects when enhanced status reporting is unavailable and links here for setup guidance.
 
 ## Getting Started
 
@@ -130,3 +143,7 @@ After installation, access the web interface by navigating to your device's IP a
 - Update the application
 
 Enjoy your new imageframe!
+
+### Reverse proxies
+
+The application accepts uploads up to 32 MiB per image. If you use a reverse proxy, set its request-body limit slightly above 32 MiB (for example, 33 MiB) to allow for multipart form overhead.

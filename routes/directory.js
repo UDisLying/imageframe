@@ -6,11 +6,11 @@ const storage = require('../util/storage');
 const upload = multer();
 
 router.get('/', async function(req, res) {
-    res.locals = {
-        dirs: storage.listContainers(),
-    };
-
-    res.render('directory', { title: res.__('Directories') });
+    res.render('directory', {
+        title: res.__('Directories'),
+        page: 'library',
+        folders: storage.summarizeContainers(),
+    });
 });
 
 router.get('/list', function(req, res) {

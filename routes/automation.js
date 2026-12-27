@@ -6,6 +6,7 @@ const storage = require('../util/storage');
 const Time = require('../util/time');
 const scheduler = require('../util/scheduler');
 const data = require('../util/data');
+const dateHelper = require('../util/datehelper');
 
 const upload = multer();
 
@@ -18,13 +19,36 @@ router.get('/', async function(req, res) {
     var empSchedule = data.Schedule.Default();
     empSchedule["schedulingInformation"]["startTime"] = convertTime(empSchedule["schedulingInformation"], "startTime");
 
-    res.locals = {
-        imageContainers: storage.listContainers(),
+    res.render('automation', {
+        title: res.__('Automation'),
+        page: 'automation',
+        folders: storage.summarizeContainers(),
         scheduleData: scheduleData,
         emptySchedule: empSchedule,
-    };
+    });
+});
 
-    res.render('automation', { title: res.__('Automation') });
+router.get('/preview', async function(req, res) {
+    await kvStore.load();
+    const schedules = kvStore.getDefault('automation', []);
+    const preview = await dateHelper.getUpcomingEvents(schedules);
+    const formatDate = new Intl.DateTimeFormat(res.getLocale(), {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
+
+    res.json({
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        holidaysAvailable: preview.holidaysAvailable,
+        events: preview.events.map(event => ({
+            time: formatDate.format(event.date),
+            action: event.action === data.EventActions.START ? 'start' : 'stop',
+            name: event.name || res.__('Schedule'),
+        })),
+    });
 });
 
 function convertTime(data, entry) {
@@ -37,11 +61,10 @@ function convertTime(data, entry) {
 
 router.post('/save', upload.none(), async function(req, res) {
     var reqData = req.body;
-    await kvStore.load();
 
     var schedules = [];
     if ("SCHEDULE_NAME" in reqData) {
-        for (const [index, v] of Object.entries(reqData.SCHEDULE_NAME)) {
+        for (const index of Object.keys(reqData.SCHEDULE_NAME)) {
             var extractedData = {};
             for (const [category, categoryData] of Object.entries(reqData)) {
                 extractedData[category] = index in categoryData ? categoryData[index] : undefined;
@@ -50,8 +73,9 @@ router.post('/save', upload.none(), async function(req, res) {
         }
     }
 
-    kvStore.set("automation", schedules);
-    await kvStore.save();
+    await kvStore.update((settings) => {
+        settings.automation = schedules;
+    });
 
     res.redirect('/automation');
 });

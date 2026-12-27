@@ -9,6 +9,7 @@ class Scheduler {
 
     constructor() {
         this.activeEvent = undefined;
+        this.manualStop = undefined;
     }
 
     async init() {
@@ -29,6 +30,8 @@ class Scheduler {
             this.executeEvent(currEvent);
         }
 
+        // Also drops the pending job if the schedules no longer contain any event
+        this.reset();
         if (nextEvent.action !== data.EventActions.NONE)
             this.scheduleEvent(nextEvent);
     }
@@ -61,22 +64,33 @@ class Scheduler {
     }
 
     scheduleEvent(event) {
+        this.reset();
         this.activeEvent = createNewJob(event);
+    }
+
+    // Kept apart from the schedule job, so ending a timed slideshow cannot drop the next scheduled event
+    scheduleManualStop(event) {
+        this.cancelManualStop();
+        this.manualStop = createNewJob(event);
+    }
+
+    cancelManualStop() {
+        if (this.manualStop !== undefined)
+            this.manualStop.stop();
+        this.manualStop = undefined;
     }
 }
 
 const scheduler = new Scheduler();
 
 function createNewJob(event) {
-    const job = new CronJob(
-        event.date,
-        async function() {
+    const job = CronJob.from({
+        cronTime: event.date,
+        onTick: async function() {
             scheduler.executeEvent(event);
-            await scheduler.reschedule(false);
+            await scheduler.reschedule(event.action === data.EventActions.STOP);
         },
-        null,
-        null
-    );
+    });
     job.start();
     return job;
 }

@@ -7,6 +7,7 @@
 var app = require('../app');
 var debug = require('debug')('imageframe:server');
 var http = require('http');
+var scheduler = require('../util/scheduler');
 
 /**
  * Get port from environment and store in Express.
@@ -25,9 +26,14 @@ var server = http.createServer(app);
  * Listen on provided port, on all network interfaces.
  */
 
-server.listen(port);
 server.on('error', onError);
 server.on('listening', onListening);
+server.listen(port);
+
+// The web interface must stay reachable even if the holiday API is slow or scheduling fails
+scheduler.init().catch(function(error) {
+  console.error('Failed to initialize scheduler:', error);
+});
 
 /**
  * Normalize a port into a number, string, or false.
