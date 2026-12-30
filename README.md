@@ -17,17 +17,9 @@ A Node.js server runs in the background, enabling remote control of the image fr
 
 ## Preview
 
-### Photos
-
-[![Photo library with folder selection, upload, search, sorting, and image thumbnails](docs/screenshots/photos.webp)](docs/screenshots/photos.webp)
-
-### Schedule
-
-[![Upcoming schedule preview and saved schedules](docs/screenshots/schedule.webp)](docs/screenshots/schedule.webp)
-
-| **Slideshow** | **System** |
+| ![Home page with the current image, playback controls, and screen and device buttons](docs/screenshots/home.webp) | ![Photo library with folders and image thumbnails](docs/screenshots/photos.webp) |
 |:---:|:---:|
-| [![Slideshow player with a current image preview, playback controls, and settings](docs/screenshots/slideshow.webp)](docs/screenshots/slideshow.webp) | [![System dashboard with metrics, device details, software status, and logs](docs/screenshots/system.webp)](docs/screenshots/system.webp) |
+| ![Slideshow page with player, duration, folder selection, and settings](docs/screenshots/slideshow.webp) | ![Upcoming schedule preview and saved schedules](docs/screenshots/schedule.webp) |
 
 ## Installation
 
