@@ -10,7 +10,7 @@ const slideshow = require('../util/slideshow');
 const upload = multer();
 
 router.get('/', async function(req, res) {
-    const folders = storage.summarizeContainers();
+    const folders = storage.summarizeFolders();
     const cfg = await data.ModeSlide.Configuration();
 
     res.render('slide', {
@@ -31,6 +31,40 @@ router.get('/status', async (req, res) => {
     } catch (err) {
         res.status(500).json({ error: 'Failed to fetch display information' });
     }
+});
+
+router.get('/outlook', async (req, res) => {
+    const { current, next } = await scheduler.getOutlook();
+    const locale = res.getLocale();
+    const formatTime = (date, namedDay = new Date(), includeDate = false) => {
+        const time = new Intl.DateTimeFormat(res.getLocale(), {
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        }).format(date);
+        if (date.toDateString() === namedDay.toDateString()) {
+            return time;
+        }
+        const day = includeDate
+            ? new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(date)
+            : new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date);
+        return `${day} ${time}`;
+    };
+    const nameOf = (event) => event.scheduleId === undefined
+        ? res.__('Manual')
+        : event.scheduleName || res.__('Schedule');
+
+    res.json({
+        current: current && {
+            name: nameOf(current.event),
+            end: current.end ? formatTime(current.end) : null,
+        },
+        next: next && {
+            name: nameOf(next.event),
+            start: formatTime(next.start, new Date(), true),
+            end: next.end ? formatTime(next.end, next.start) : null,
+        },
+    });
 });
 
 // Server-Sent Events endpoint for real-time status updates

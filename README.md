@@ -10,7 +10,7 @@ A Node.js server runs in the background, enabling remote control of the image fr
 
 ## Features
 
-1. **Image Management**: Upload, organize, search, sort, and delete images with folder-based organization. The library generates cached server-side thumbnails for fast browsing while full-size photos remain available for viewing and slideshows.
+1. **Image Management**: Upload, organize, search, sort, and delete images with folder-based organization on a single page. Folders can be created, renamed, and deleted there; renames and deletions carry over to the slideshow settings and schedules. The library generates cached server-side thumbnails for fast browsing while full-size photos remain available for viewing and slideshows.
 2. **Custom Slideshows**: Create personalized slideshows using images from multiple folders
 3. **Scheduling**: Schedule specific slideshows to play during predefined timeframes, with a collapsible seven-day preview using Baden-Württemberg public holidays
 4. **Remote Updates**: Update the software directly from the web interface
@@ -147,3 +147,12 @@ Enjoy your new imageframe!
 ### Reverse proxies
 
 The application accepts uploads up to 32 MiB per image. If you use a reverse proxy, set its request-body limit slightly above 32 MiB (for example, 33 MiB) to allow for multipart form overhead.
+
+## Development
+
+```bash
+npm ci
+npm run dev
+```
+
+The web UI is served on port 3000 and keeps its data in `~/imageframe`. System commands such as `sudo fbi` are only logged, not executed. A [simulator](util/fbisimulator.js) stands in for the enhanced `fbi`: the slideshow starts automatically, shows a placeholder image and reports status that follows the player controls.

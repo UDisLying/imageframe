@@ -133,7 +133,10 @@ class SlideshowDuration {
     static FromData(data) {
         var duration = new SlideshowDuration();
         duration.hours = parseInteger(data, "SLIDE_SHOW_HOURS", 0, 0, Number.MAX_SAFE_INTEGER);
-        duration.minutes = parseInteger(data, "SLIDE_SHOW_MINUTES", 0, 0, 59);
+        const minutes = parseInteger(data, "SLIDE_SHOW_MINUTES", 0, 0, 1439);
+        const totalMinutes = duration.hours * 60 + minutes;
+        duration.hours = Math.floor(totalMinutes / 60);
+        duration.minutes = totalMinutes % 60;
         return duration;
     }
 }

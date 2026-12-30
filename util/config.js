@@ -22,7 +22,8 @@ class Config {
         return path.join(this.getImagePath(), "tmp");
     }
 
-    getContainersPath() {
+    getFoldersPath() {
+        // Existing installations keep their photos under this name
         return path.join(this.getImagePath(), "containers");
     }
 

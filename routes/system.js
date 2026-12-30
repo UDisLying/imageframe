@@ -49,7 +49,7 @@ router.get('/latest-version', async function(req, res) {
 
 router.get('/metrics', async (req, res) => {
     try {
-        const [cpu, mem, disks, networkInterfaces, networkStats, temp, os, mainDisplay] = await Promise.all([
+        const [cpu, mem, disks, networkInterfaces, networkStats, temp, os, mainDisplay, time] = await Promise.all([
             si.currentLoad(),
             si.mem(),
             si.fsSize(),
@@ -58,8 +58,8 @@ router.get('/metrics', async (req, res) => {
             si.cpuTemperature(),
             si.osInfo(),
             getMainDisplay(),
+            si.time(),
         ]);
-        const time = si.time();
 
         let rootFs = disks.find(disk => disk.mount === '/' || disk.mount === 'C:\\');
         if (!rootFs) {

@@ -23,23 +23,13 @@ class DateHelper {
             const activeSchedules = new Map();
             for (const event of events) {
                 if (event.date > now) {
-                    const activeEvent = [...activeSchedules.values()]
-                        .sort((first, second) => first.date - second.date)
-                        .pop() || noneEvent;
-                    return [activeEvent, event];
+                    return [latestStart(activeSchedules) || noneEvent, event];
                 }
 
-                if (event.action === data.EventActions.START) {
-                    activeSchedules.set(event.scheduleId, event);
-                } else if (event.action === data.EventActions.STOP) {
-                    activeSchedules.delete(event.scheduleId);
-                }
+                trackSchedule(activeSchedules, event);
             }
 
-            const activeEvent = [...activeSchedules.values()]
-                .sort((first, second) => first.date - second.date)
-                .pop() || noneEvent;
-            return [activeEvent, noneEvent];
+            return [latestStart(activeSchedules) || noneEvent, noneEvent];
         } else {
             return [noneEvent, noneEvent];
         }
@@ -86,9 +76,49 @@ class DateHelper {
         return events;
     }
 
-    async getUpcomingEvents(schedules, now = new Date(), days = 7) {
+    // Replays what the scheduler is going to do, to tell when the running slideshow ends and which one
+    // plays after it. `playing` is the start event of the running one, without scheduleId if manual
+    getPlaybackOutlook(schedules, { playing, manualStop, holidayDates, now = new Date() }) {
+        const yesterday = new Date(now);
+        yesterday.setHours(0, 0, 0, 0);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const events = this.getScheduleEvents(schedules, yesterday, holidayDates, 9);
+        if (manualStop > now) {
+            events.push(new data.Event(manualStop, data.EventActions.STOP, {}));
+        }
+        events.sort((first, second) => first.date - second.date);
+
+        const activeSchedules = new Map();
+        const current = playing ? { event: playing, end: null } : null;
+        let next = null;
+        let slot = current;
+        for (const [index, event] of events.entries()) {
+            trackSchedule(activeSchedules, event);
+            // Events sharing a time take effect together
+            if (event.date <= now || events[index + 1]?.date.getTime() === event.date.getTime()) {
+                continue;
+            }
+
+            // Every event leaves the most recently started schedule playing, or nothing
+            const latest = latestStart(activeSchedules);
+            if (slot && latest && latest.scheduleId === slot.event.scheduleId) {
+                continue;
+            }
+            if (slot) {
+                slot.end = event.date;
+            }
+            if (next) {
+                break;
+            }
+            next = latest ? { event: latest, start: event.date, end: null } : null;
+            slot = next;
+        }
+        return { current, next };
+    }
+
+    async getUpcomingWindows(schedules, now = new Date(), days = 7) {
         if (!Array.isArray(schedules) || schedules.length === 0) {
-            return { events: [], holidaysAvailable: true };
+            return { windows: [], holidaysAvailable: true };
         }
 
         const holidayCalendar = await this.getHolidayCalendar();
@@ -97,16 +127,18 @@ class DateHelper {
         dayStart.setDate(dayStart.getDate() - 1);
         const end = new Date(now);
         end.setDate(end.getDate() + days);
-        const events = this.getScheduleEvents(schedules, dayStart, holidayCalendar.dates, days + 2)
-            .filter(event => event.date > now && event.date < end)
-            .map(event => ({
-                date: event.date,
-                action: event.action,
-                name: event.scheduleName,
-            }));
-        events.sort((first, second) => first.date - second.date);
+        const events = this.getScheduleEvents(schedules, dayStart, holidayCalendar.dates, days + 2);
+        const windows = [];
+        // getScheduleEvents returns every start directly followed by its stop
+        for (let i = 0; i < events.length; i += 2) {
+            const [start, stop] = [events[i], events[i + 1]];
+            if (stop.date > now && start.date < end) {
+                windows.push({ start: start.date, end: stop.date, name: start.scheduleName });
+            }
+        }
+        windows.sort((first, second) => first.start - second.start);
         return {
-            events,
+            windows,
             holidaysAvailable: holidayCalendar.available,
         };
     }
@@ -207,6 +239,20 @@ class DateHelper {
     constructDate(day, time) {
         return new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.hours, time.minutes, 0, 0);
     }
+}
+
+function trackSchedule(activeSchedules, event) {
+    if (event.action === data.EventActions.START) {
+        activeSchedules.set(event.scheduleId, event);
+    } else if (event.action === data.EventActions.STOP) {
+        activeSchedules.delete(event.scheduleId);
+    }
+}
+
+function latestStart(activeSchedules) {
+    return [...activeSchedules.values()]
+        .sort((first, second) => first.date - second.date)
+        .pop();
 }
 
 function getFeiertageURL(yearSelector) {

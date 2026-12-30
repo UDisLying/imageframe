@@ -1,15 +1,22 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const createError = require('http-errors')
 const config = require('./config')
 const sharp = require('sharp')
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
-const FILE_SIZE_LIMIT = 32 * 1024 * 1024;
 // Leaves room for the duplicate suffix and extension within the 255 byte file system limit
 const MAX_BASE_NAME_LENGTH = 200;
-const IMAGE_NAME_PATTERN = /^[^/\\\0]+$/;
+const PATH_CHARACTERS = /[/\\\0]/;
+// The folder name field in views/image.pug has the same rule
+const NEW_FOLDER_NAME = /^[a-zA-Z0-9_-]{1,200}$/;
+
+const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const isUnchanged = (before, after) => before.size === after.size
+    && before.mtimeMs === after.mtimeMs
+    && before.ctimeMs === after.ctimeMs;
 
 class Storage {
 
@@ -17,117 +24,106 @@ class Storage {
         this.imageQueue = Promise.resolve();
     }
 
+    // Names come from requests: they must neither leave their parent folder nor address hidden files
     isSafeName(name) {
         return typeof name === 'string'
             && name.length > 0
-            && name !== '.'
-            && name !== '..'
-            && IMAGE_NAME_PATTERN.test(name);
+            && !name.startsWith('.')
+            && !PATH_CHARACTERS.test(name);
     }
 
-    getContainerPath(name) {
-        if (!this.isSafeName(name)) {
-            const error = new Error('Invalid directory name');
-            error.status = 400;
-            throw error;
+    getFolderPath(folder) {
+        if (!this.isSafeName(folder)) {
+            throw createError(400, 'Invalid folder name');
         }
-        return path.join(config.getContainersPath(), name);
+        return path.join(config.getFoldersPath(), folder);
     }
 
-    getImagePath(container, image) {
+    getImagePath(folder, image) {
         if (!this.isSafeName(image)) {
-            const error = new Error('Invalid image name');
-            error.status = 400;
-            throw error;
+            throw createError(400, 'Invalid image name');
         }
-        return path.join(this.getContainerPath(container), image);
+        return path.join(this.getFolderPath(folder), image);
     }
 
     getRegularFileStat(filePath) {
-        try {
-            const stats = fs.lstatSync(filePath);
-            return stats.isFile() ? stats : null;
-        } catch (error) {
-            if (error.code === 'ENOENT') {
-                return null;
-            }
-            throw error;
+        const stats = fs.lstatSync(filePath, { throwIfNoEntry: false });
+        return stats?.isFile() ? stats : null;
+    }
+
+    folderExists(folder) {
+        return this.isSafeName(folder)
+            && !!fs.lstatSync(this.getFolderPath(folder), { throwIfNoEntry: false })?.isDirectory();
+    }
+
+    requireFolder(folder) {
+        if (!this.folderExists(folder)) {
+            throw createError(404, 'Folder not found');
+        }
+        return this.getFolderPath(folder);
+    }
+
+    requireImage(folder, image) {
+        this.requireFolder(folder);
+        const stats = this.getRegularFileStat(this.getImagePath(folder, image));
+        if (!stats) {
+            throw createError(404, 'Image not found');
+        }
+        return stats;
+    }
+
+    assertNewFolderName(name) {
+        if (typeof name !== 'string' || !NEW_FOLDER_NAME.test(name)) {
+            throw createError(400, 'Invalid folder name');
+        }
+        if (fs.existsSync(this.getFolderPath(name))) {
+            throw createError(409, 'Folder already exists');
         }
     }
 
-    containerExists(name) {
-        if (!this.isSafeName(name)) {
-            return false;
+    createFolder(name) {
+        this.assertNewFolderName(name);
+        fs.mkdirSync(this.getFolderPath(name));
+    }
+
+    renameFolder(folder, newName) {
+        const folderPath = this.requireFolder(folder);
+        // Renaming onto an empty folder would silently replace it
+        this.assertNewFolderName(newName);
+        fs.renameSync(folderPath, this.getFolderPath(newName));
+    }
+
+    deleteFolder(folder) {
+        fs.rmSync(this.requireFolder(folder), { recursive: true });
+    }
+
+    // Hidden entries are thumbnails, unfinished uploads, or leftovers of other systems
+    listEntries(directory, isWanted) {
+        return fs.readdirSync(directory, { withFileTypes: true })
+            .filter((entry) => isWanted(entry) && !entry.name.startsWith('.'))
+            .map((entry) => entry.name);
+    }
+
+    listFolders() {
+        return this.listEntries(config.getFoldersPath(), (entry) => entry.isDirectory());
+    }
+
+    listImages(folder) {
+        if (!this.folderExists(folder)) {
+            return [];
         }
-        const containerPath = this.getContainerPath(name);
-        try {
-            return fs.lstatSync(containerPath).isDirectory();
-        } catch (error) {
-            if (error.code === 'ENOENT') {
-                return false;
-            }
-            throw error;
-        }
+        return this.listEntries(this.getFolderPath(folder), (entry) => entry.isFile());
     }
 
-    createContainer(name) {
-        if (!this.isSafeName(name)) {
-            const error = new Error('Invalid directory name');
-            error.status = 400;
-            throw error;
-        }
-        fs.mkdirSync(this.getContainerPath(name));
-    }
-
-    renameContainer(name, newName) {
-        const oldPath = this.getContainerPath(name);
-        const newPath = this.getContainerPath(newName);
-        fs.renameSync(oldPath, newPath);
-    }
-
-    deleteContainer(name) {
-        fs.rmSync(this.getContainerPath(name), { recursive: true, force: true });
-    }
-
-    listContainers() {
-        const contents = fs.readdirSync(config.getContainersPath());
-
-        const directories = contents.filter((item) => {
-            return fs.lstatSync(this.getContainerPath(item)).isDirectory();
-        });
-
-        return directories;
-    }
-
-    summarizeContainers() {
-        return this.listContainers().map((name) => {
+    summarizeFolders() {
+        return this.listFolders().map((name) => {
             const images = this.listImages(name);
             return { name, count: images.length, cover: images[0] };
         });
     }
 
-    buildImageMap() {
-        const data = {};
-        const containers = this.listContainers();
-        containers.forEach((container) => {
-            data[container] = this.listImages(container);
-        });
-        return data;
-    }
-
-    listImages(container) {
-        if (!this.containerExists(container)) {
-            return [];
-        }
-        const containerPath = this.getContainerPath(container);
-
-        const contents = fs.readdirSync(containerPath);
-
-        const images = contents.filter((image) => {
-            return fs.lstatSync(path.join(containerPath, image)).isFile();
-        });
-
-        return images;
+    readLibrary() {
+        return Object.fromEntries(this.listFolders().map((folder) => [folder, this.listImages(folder)]));
     }
 
     queueImageProcessing(processImage) {
@@ -136,48 +132,27 @@ class Storage {
         return operation;
     }
 
-    addImage(container, sourcePath, originalName) {
-        return this.queueImageProcessing(() => this.convertAndStore(container, sourcePath, originalName));
+    addImage(folder, sourcePath, originalName) {
+        return this.queueImageProcessing(() => this.convertAndStore(folder, sourcePath, originalName));
     }
 
-    async getThumbnailPath(container, image) {
-        if (!this.containerExists(container)) {
-            const error = new Error('Directory not found');
-            error.status = 404;
-            throw error;
-        }
-        const sourcePath = this.getImagePath(container, image);
-        const sourceStats = this.getRegularFileStat(sourcePath);
-        if (!sourceStats) {
-            const error = new Error('Image not found');
-            error.status = 404;
-            throw error;
-        }
+    getThumbnailDirectory(folder, image) {
+        return path.join(this.getFolderPath(folder), '.thumbnails', hash(image));
+    }
 
-        const imageKey = crypto.createHash('sha256').update(image).digest('hex');
-        const version = crypto.createHash('sha256')
-            .update(`${sourceStats.size}:${sourceStats.mtimeMs}:${sourceStats.ctimeMs}`)
-            .digest('hex')
-            .slice(0, 16);
-        const thumbnailDirectory = path.join(this.getContainerPath(container), '.thumbnails', imageKey);
+    async getThumbnailPath(folder, image) {
+        const sourceStats = this.requireImage(folder, image);
+        const sourcePath = this.getImagePath(folder, image);
+        const version = hash(`${sourceStats.size}:${sourceStats.mtimeMs}:${sourceStats.ctimeMs}`).slice(0, 16);
+        const thumbnailDirectory = this.getThumbnailDirectory(folder, image);
         const thumbnailPath = path.join(thumbnailDirectory, version + '.jpg');
         if (this.getRegularFileStat(thumbnailPath)) {
             return thumbnailPath;
         }
 
         await this.queueImageProcessing(async () => {
-            if (this.getRegularFileStat(thumbnailPath)) {
-                return;
-            }
-            const currentStats = this.getRegularFileStat(sourcePath);
-            if (!currentStats) {
-                const error = new Error('Image not found');
-                error.status = 404;
-                throw error;
-            }
-            if (currentStats.size !== sourceStats.size
-                || currentStats.mtimeMs !== sourceStats.mtimeMs
-                || currentStats.ctimeMs !== sourceStats.ctimeMs) {
+            if (this.getRegularFileStat(thumbnailPath)
+                || !isUnchanged(sourceStats, this.requireImage(folder, image))) {
                 return;
             }
 
@@ -196,9 +171,7 @@ class Storage {
                     .jpeg({ quality: 75 })
                     .toBuffer();
             } catch {
-                const error = new Error('Unable to create image thumbnail');
-                error.status = 422;
-                throw error;
+                throw createError(422, 'Unable to create image thumbnail');
             }
 
             const temporaryPath = path.join(thumbnailDirectory, '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
@@ -210,33 +183,14 @@ class Storage {
             }
         });
 
-        const latestStats = this.getRegularFileStat(sourcePath);
-        if (!latestStats) {
-            const error = new Error('Image not found');
-            error.status = 404;
-            throw error;
-        }
-        if (latestStats.size !== sourceStats.size
-            || latestStats.mtimeMs !== sourceStats.mtimeMs
-            || latestStats.ctimeMs !== sourceStats.ctimeMs) {
-            return this.getThumbnailPath(container, image);
+        if (!isUnchanged(sourceStats, this.requireImage(folder, image))) {
+            return this.getThumbnailPath(folder, image);
         }
         return thumbnailPath;
     }
 
-    async convertAndStore(container, sourcePath, originalName) {
-        if (!this.containerExists(container)) {
-            const error = new Error('Directory not found');
-            error.status = 404;
-            throw error;
-        }
-
-        const stats = fs.statSync(sourcePath);
-        if (stats.size > FILE_SIZE_LIMIT) {
-            const error = new Error('File is too large');
-            error.status = 413;
-            throw error;
-        }
+    async convertAndStore(folder, sourcePath, originalName) {
+        this.requireFolder(folder);
 
         sharp.cache(false);
 
@@ -257,35 +211,21 @@ class Storage {
                 .jpeg({ quality: 90 })
                 .toBuffer();
         } catch {
-            const error = new Error('Invalid image file');
-            error.status = 422;
-            throw error;
+            throw createError(422, 'Invalid image file');
         }
 
-        if (!this.containerExists(container)) {
-            const error = new Error('Directory not found');
-            error.status = 404;
-            throw error;
-        }
-        const containerPath = this.getContainerPath(container);
-        const digest = crypto.createHash('sha256').update(output).digest('hex');
-        const temporaryPath = path.join(containerPath, '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
+        // The folder may have been renamed or deleted during the conversion
+        const folderPath = this.requireFolder(folder);
+        const digest = hash(output);
+        const temporaryPath = path.join(folderPath, '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
         try {
             fs.writeFileSync(temporaryPath, output, { flag: 'wx' });
             for (let suffix = 0; ; suffix += 1) {
                 const name = baseName + (suffix ? '-' + suffix : '') + '.jpg';
-                const destination = path.join(containerPath, name);
-                let destinationStat;
-                try {
-                    destinationStat = fs.lstatSync(destination);
-                } catch (error) {
-                    if (error.code !== 'ENOENT') {
-                        throw error;
-                    }
-                }
+                const destination = path.join(folderPath, name);
+                const destinationStat = fs.lstatSync(destination, { throwIfNoEntry: false });
                 if (destinationStat) {
-                    if (destinationStat.isFile()
-                        && crypto.createHash('sha256').update(fs.readFileSync(destination)).digest('hex') === digest) {
+                    if (destinationStat.isFile() && hash(fs.readFileSync(destination)) === digest) {
                         return name;
                     }
                     continue;
@@ -299,20 +239,17 @@ class Storage {
         }
     }
 
-    deleteImages(container, images) {
+    deleteImages(folder, images) {
         if (!Array.isArray(images)) {
-            const error = new Error('Invalid image list');
-            error.status = 400;
-            throw error;
+            throw createError(400, 'Invalid image list');
         }
-        images.forEach((image) => this.getImagePath(container, image));
-        images.forEach((image) => {
-            fs.rmSync(this.getImagePath(container, image));
-            const imageKey = crypto.createHash('sha256').update(image).digest('hex');
-            fs.rmSync(path.join(this.getContainerPath(container), '.thumbnails', imageKey), {
-                recursive: true,
-                force: true,
-            });
+        this.requireFolder(folder);
+        // Rejects the whole request before the first file is gone
+        const imagePaths = images.map((image) => this.getImagePath(folder, image));
+        images.forEach((image, index) => {
+            // An image deleted elsewhere must not keep the remaining ones from being deleted
+            fs.rmSync(imagePaths[index], { force: true });
+            fs.rmSync(this.getThumbnailDirectory(folder, image), { recursive: true, force: true });
         });
     }
 

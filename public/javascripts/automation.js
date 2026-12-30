@@ -4,14 +4,80 @@
     const form = document.getElementById('automationform');
     const list = document.getElementById('schedules');
     let nextIndex = list.children.length;
+    let submitting = false;
 
     function setDirty() {
         $('#save-state').text(ui.t('UnsavedChanges'));
         $('#save-schedules').prop('disabled', false).closest('.action-bar').addClass('is-sticky');
         $('#schedule-preview-hint').text(ui.t('UnsavedSchedulePreview'));
-        // Applying uses the saved schedules, so it waits for pending changes
-        $('#apply-schedules').prop('disabled', true);
         $('#schedules-empty').prop('hidden', list.children.length > 0);
+    }
+
+    function validateDuration(schedule) {
+        const hours = Number($(schedule).find('[name^="DURATION_HOURS"]').val());
+        const minutes = Number($(schedule).find('[name^="DURATION_MINUTES"]').val());
+        $(schedule).find('[name^="DURATION_HOURS"]')[0].setCustomValidity(
+            hours * 60 + minutes >= 1 ? '' : ui.t('ScheduleDurationRequired')
+        );
+    }
+
+    function scheduleError(schedule) {
+        const hasDay = $(schedule).find('[name^="DAYS_SELECTED"]:checked').length > 0;
+        const holidayMode = $(schedule).find('[name^="HOLIDAY_SELECTION"]:checked').val();
+        if (!hasDay && holidayMode !== 'on') {
+            return ui.t('ScheduleDayRequired');
+        }
+        if (!$(schedule).find('[name^="SLIDE_DIRS"]:checked').length) {
+            return ui.t('ScheduleFolderRequired');
+        }
+        return '';
+    }
+
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = text || '';
+        return node;
+    }
+
+    function renderWindow(window) {
+        const item = element('li', 'preview-window' + (window.active ? ' is-active' : ''));
+
+        const time = element('span', 'preview-time');
+        time.append(element('time', '', window.start), ' – ', element('time', '', window.end));
+        if (window.endsLater) {
+            const marker = element('sup', '', '+1');
+            marker.setAttribute('aria-hidden', 'true');
+            time.append(marker, element('span', 'visually-hidden', ' ' + ui.t('NextDay')));
+        }
+
+        const name = element('span', 'preview-name');
+        name.append(element('strong', '', window.name));
+        if (window.active) {
+            name.append(element('span', 'preview-badge', ui.t('ActiveNow')));
+        }
+
+        item.append(time, name, element('span', 'preview-duration', window.duration));
+        return item;
+    }
+
+    function renderDay(day) {
+        const item = element('li', 'preview-day');
+        item.classList.toggle('is-relative', !!day.relative);
+
+        const tile = element('div', 'preview-date');
+        tile.setAttribute('aria-hidden', 'true');
+        tile.append(
+            element('span', '', day.relative || day.weekday),
+            element('strong', '', day.day),
+            element('span', '', day.month),
+        );
+
+        const heading = element('h3', 'visually-hidden', [day.relative, day.label].filter(Boolean).join(', '));
+        const windows = element('ul', 'preview-windows');
+        windows.append(...day.windows.map(renderWindow));
+        item.append(tile, heading, windows);
+        return item;
     }
 
     async function loadSchedulePreview() {
@@ -26,24 +92,13 @@
             document.getElementById('schedule-timezone').textContent =
                 ui.t('TimeZone') + ': ' + (preview.timeZone || ui.t('LocalTime'));
             $('#holiday-calendar-warning').prop('hidden', preview.holidaysAvailable);
-            eventsList.replaceChildren();
+            eventsList.replaceChildren(...preview.days.map(renderDay));
 
-            for (const event of preview.events) {
-                const item = document.createElement('li');
-                item.className = 'schedule-preview-event schedule-preview-' + event.action;
-                const time = document.createElement('time');
-                time.textContent = event.time;
-                const action = document.createElement('span');
-                action.textContent = ui.t(event.action === 'start' ? 'ScheduledStart' : 'ScheduledStop');
-                const name = document.createElement('strong');
-                name.textContent = event.name;
-                item.append(time, action, name);
-                eventsList.append(item);
-            }
-
-            status.textContent = preview.events.length
+            status.textContent = preview.days.length
                 ? ui.t('UpcomingEvents')
                 : ui.t('NoUpcomingEvents');
+            // The list speaks for itself, only screen readers need the announcement
+            status.classList.toggle('visually-hidden', preview.days.length > 0);
         } catch (error) {
             console.error('Failed to load schedule preview:', error);
             status.textContent = ui.t('SchedulePreviewUnavailable');
@@ -77,8 +132,9 @@
         list.append(schedule);
 
         summarize(schedule);
+        validateDuration(schedule);
         setDirty();
-        schedule.scrollIntoView({ block: 'nearest' });
+        schedule.scrollIntoView({ block: 'start' });
     });
 
     $(list).on('click', '[data-schedule-delete]', function() {
@@ -87,14 +143,54 @@
     });
 
     $(list).on('input change', 'input', function() {
-        summarize($(this).closest('[data-schedule]'));
+        const schedule = $(this).closest('[data-schedule]');
+        summarize(schedule);
+        validateDuration(schedule);
         setDirty();
     });
     // A collapsed schedule would otherwise hide why saving is blocked
     form.addEventListener('invalid', (event) => {
         event.target.closest('details').open = true;
     }, true);
+    form.addEventListener('submit', (event) => {
+        const invalidSchedule = [...list.children].find(scheduleError);
+        if (invalidSchedule) {
+            event.preventDefault();
+            invalidSchedule.open = true;
+            invalidSchedule.scrollIntoView({ block: 'center' });
+            ui.toast(scheduleError(invalidSchedule), true);
+            return;
+        }
+        submitting = true;
+    });
 
-    $(list).children().each((_, schedule) => summarize(schedule));
+    window.addEventListener('beforeunload', (event) => {
+        if (!submitting && !$('#save-schedules').prop('disabled')) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    });
+
+    $(list).children().each((_, schedule) => {
+        summarize(schedule);
+        validateDuration(schedule);
+    });
     loadSchedulePreview();
+
+    list.addEventListener('focusout', (event) => {
+        const input = event.target;
+        if (!input.matches('[name^="START_TIME"]') || !/^\d{3,4}$/.test(input.value)) {
+            return;
+        }
+
+        const digits = input.value;
+        const hours = digits.length === 3
+            ? digits[0] === '0' ? digits.slice(0, 2) : '0' + digits[0]
+            : digits.slice(0, 2);
+        const minutes = digits.length === 3
+            ? digits[0] === '0' ? '0' + digits[2] : digits.slice(1)
+            : digits.slice(2);
+        input.value = hours + ':' + minutes;
+        summarize(input.closest('[data-schedule]'));
+    });
 })();

@@ -2,6 +2,7 @@
     'use strict';
 
     const METRICS_INTERVAL = 15000;
+    const timeOptions = { hourCycle: 'h23' };
     let metricsTimer = null;
     let metricsInFlight = false;
     let logsLoaded = false;
@@ -11,7 +12,12 @@
             return '—';
         }
         const number = Number(value);
-        return Number.isFinite(number) ? number.toFixed(decimals) : '—';
+        return Number.isFinite(number)
+            ? new Intl.NumberFormat(document.documentElement.lang, {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals,
+            }).format(number)
+            : '—';
     }
 
     function setUsage(name, used, total) {
@@ -36,7 +42,7 @@
             const entries = Array.isArray(data.logs) ? data.logs.filter((line) => line.trim()) : [];
             $('#logContainer').text(entries.length ? entries.join('\n') : ui.t('NoLogs'));
             $('#log-status').removeClass('is-error')
-                .text(ui.t('LogsUpdated', new Date().toLocaleTimeString()));
+                .text(ui.t('LogsUpdated', new Date().toLocaleTimeString(undefined, timeOptions)));
             logsLoaded = true;
         }).fail((request, status, error) => {
             console.error('Error fetching system logs:', error);
@@ -81,7 +87,7 @@
                 ? data.display.width + '×' + data.display.height
                 : '—');
             $('#metrics-status').removeClass('is-error')
-                .text(ui.t('MetricsUpdated', new Date().toLocaleTimeString()));
+                .text(ui.t('MetricsUpdated', new Date().toLocaleTimeString(undefined, timeOptions)));
         }).fail((request, status, error) => {
             console.error('Error fetching system metrics:', error);
             $('#metrics-status').addClass('is-error').text(ui.t('MetricsUnavailable'));

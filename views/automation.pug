@@ -28,9 +28,20 @@ mixin schedule(id, data)
             .field-row
                 label.field
                     span.field-label= __('StartTime')
-                    input.form-control(type='time' name='START_TIME[' + id + ']' value=data.schedulingInformation.startTime.slice(0, 5))
+                    input.form-control(
+                        type='text'
+                        inputmode='numeric'
+                        name='START_TIME[' + id + ']'
+                        value=data.schedulingInformation.startTime.slice(0, 5)
+                        placeholder='HH:MM'
+                        pattern='([01][0-9]|2[0-3]):[0-5][0-9]'
+                        title=__('TimeFormatHint')
+                        maxlength='5'
+                        required
+                        autocomplete='off'
+                    )
                 +numberField(__('DurationHours'), 'DURATION_HOURS[' + id + ']', data.schedulingInformation.hours, 0, 23, 'h')
-                +numberField(__('Minutes'), 'DURATION_MINUTES[' + id + ']', data.schedulingInformation.minutes, 0, 59, 'm')
+                +numberField(__('Minutes'), 'DURATION_MINUTES[' + id + ']', data.schedulingInformation.minutes, 0, 59, 'min')
 
             input(type='hidden' name='SELECTED_MODE[' + id + ']' value='slide')
             +folderPicker(folders, data.modeData.directories, 'SLIDE_DIRS[' + id + ']')
@@ -81,17 +92,15 @@ block content
         .action-bar
             span.text-secondary#save-state= __('Saved')
             .buttons
-                button.btn.btn-quiet#apply-schedules(type='submit' form='applyform' title=__('ApplyHint'))
-                    i.bi.bi-send
-                    |  #{__('Apply')}
                 button.btn.btn-accent#save-schedules(type='submit' disabled)
                     i.bi.bi-check-lg
                     |  #{__('Save')}
-
-    form#applyform(method='post' action='/automation/apply')
 
     template#schedule-template
         +schedule('__ID__', Object.assign({}, emptySchedule, { modeData: Object.assign({}, emptySchedule.modeData, { doRandom: true }) }))
 
 block scripts
     script(src='/javascripts/automation.js')
+    if saved
+        script.
+            ui.toast(ui.t('Saved'));

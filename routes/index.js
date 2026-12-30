@@ -4,14 +4,12 @@ const storage = require('../util/storage');
 const data = require('../util/data');
 
 router.get('/', async function(req, res) {
-    const folders = storage.summarizeContainers();
     const { directories } = await data.ModeSlide.Configuration();
 
     res.render('index', {
         title: res.__('Imageframe'),
         page: 'home',
-        folders: folders,
-        hasSelection: folders.some((folder) => directories.includes(folder.name)),
+        hasSelection: storage.listFolders().some((name) => directories.includes(name)),
     });
 });
 

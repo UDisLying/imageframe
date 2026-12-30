@@ -58,13 +58,12 @@
         });
     }
 
-    async function uploadImage(url, container, file, onStatus, onProgress) {
+    async function uploadImage(url, file, onStatus, onProgress) {
         onStatus(ui.t('UploadPreparing'));
         onProgress(0);
         const image = await shrinkImage(file);
         const formData = new FormData();
-        formData.append('fdirn', container);
-        formData.append('fimgn', image.data, image.name);
+        formData.append('image', image.data, image.name);
 
         for (let attempt = 1; ; attempt += 1) {
             const { status, body } = await send(url, formData, (fraction) => {
@@ -93,14 +92,13 @@
         }
     }
 
-    window.uploadPhotos = async function(url, container, files, onStatus, onProgress, onFileProgress) {
+    window.uploadPhotos = async function(url, files, onStatus, onProgress, onFileProgress) {
         const failures = [];
         let completed = 0;
 
         for (const file of files) {
             const error = await uploadImage(
                 url,
-                container,
                 file,
                 (status) => onStatus(file, status),
                 (fraction) => onFileProgress(file, fraction)

@@ -8,35 +8,45 @@ mixin pageHeader(title, subtitle)
             .page-actions
                 block
 
-mixin libraryTabs(active)
-    nav.segmented.mb-3
-        a(href='/image' class={active: active === 'photos'})
-            i.bi.bi-images
-            |  #{__('Photos')}
-        a(href='/directory' class={active: active === 'folders'})
-            i.bi.bi-folder2
-            |  #{__('Directories')}
-
 mixin cover(folder)
     if folder.cover
-        img(src='/image/thumbnail/' + encodeURIComponent(folder.name) + '/' + encodeURIComponent(folder.cover) alt='' loading='lazy')
+        img(src='/folders/' + encodeURIComponent(folder.name) + '/thumbnails/' + encodeURIComponent(folder.cover) alt='' loading='lazy')
     else
         i.bi.bi-folder
 
+mixin folderName(folder)
+    span.name
+        //- Allow line breaks after _ and -, e.g. Kalender_|2000
+        each part in folder.name.split(/(?<=[_-])/)
+            = part
+            wbr
+
+//- A search field is only worth its space once a list gets long
+mixin folderBrowser(folders)
+    div(data-folder-browser class={ 'is-long': folders.length > 8 })
+        if folders.length > 8
+            input.form-control.folder-search(type='search' data-folder-filter placeholder=__('SearchFolders') aria-label=__('SearchFolders') autocomplete='off')
+        block
+        p.text-secondary.mb-0(data-folder-none hidden)= __('NoMatchingFolders')
+
 mixin folderPicker(folders, selected, name)
     if folders.length
-        .folder-picker
-            each folder in folders
-                label.folder-option
-                    input(type='checkbox' name=name value=folder.name checked=selected.includes(folder.name))
-                    span.thumb
-                        +cover(folder)
-                    span.name= folder.name
-                    span.count= folder.count
+        +folderBrowser(folders)
+            .folder-picker
+                each folder in folders
+                    label.folder-option(data-folder-item=folder.name)
+                        input(type='checkbox' name=name value=folder.name checked=selected.includes(folder.name))
+                        span.thumb
+                            +cover(folder)
+                        +folderName(folder)
+                        span.count= folder.count
+            //- Selected folders can be scrolled or filtered out of sight
+            if folders.length > 8
+                small.d-block.text-secondary.mt-2(data-folder-selected)= __('SelectedCount', folders.filter((folder) => selected.includes(folder.name)).length)
     else
         p.text-secondary.mb-0
             = __('NoFolders') + ' '
-            a(href='/directory')= __('CreateDirectory')
+            a(href='/image')= __('CreateDirectory')
 
 mixin switchRow(name, label, icon, checked)
     label.switch-row
@@ -53,8 +63,8 @@ mixin numberField(label, name, value, min, max, unit)
             input.form-control(type='number' inputmode='numeric' name=name value=value min=min max=max autocomplete='off')
             span.input-group-text= unit
 
-mixin player()
-    section.panel.player(data-player data-has-folders=String(hasSelection))
+mixin player(detailed)
+    section.panel.player(data-player data-has-folders=String(hasSelection))&attributes(attributes)
         .player-screen
             img(data-player-image alt=__('NowShowing') hidden)
             .player-placeholder(data-player-placeholder)
@@ -70,7 +80,23 @@ mixin player()
             span.state-badge(data-player-state) …
         .player-info
             strong(data-player-title hidden)
-            span(data-player-meta hidden)
+            if detailed
+                dl.player-details(data-player-details hidden)
+                    div
+                        dt= __('ImageIndex')
+                        dd(data-player-position)
+                    div
+                        dt= __('ImageResolution')
+                        dd(data-player-resolution)
+                    div
+                        dt= __('StatusLine')
+                        dd(data-player-statusline)
+                    div
+                        dt= __('LastSwitch')
+                        dd(data-player-switched)
+            else
+                span(data-player-meta hidden)
+        p.player-outlook(data-outlook hidden aria-live='polite')
         .transport
             button.btn-round(type='button' data-player-action='statusline' title=__('StatusLine') aria-label=__('StatusLine') disabled)
                 i.bi.bi-info-circle
@@ -82,3 +108,5 @@ mixin player()
                 i.bi.bi-skip-end-fill
             button.btn-round(type='button' data-player-action='stop' title=__('Stop') aria-label=__('Stop'))
                 i.bi.bi-stop-fill
+        if block
+            block

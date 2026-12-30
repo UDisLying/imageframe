@@ -5,6 +5,7 @@ const EventEmitter = require('events');
 const config = require('./config');
 const storage = require('./storage');
 const system = require('./system');
+const FbiSimulator = require('./fbisimulator');
 
 class Slideshow extends EventEmitter {
 
@@ -12,8 +13,16 @@ class Slideshow extends EventEmitter {
         super();
         this.isActive = false;
         this.status = {};
+        this.launchTimer = undefined;
 
-        this.#startStatusReader();
+        // fbi is never launched in development, so a simulator reports the status there
+        this.simulator = process.env.NODE_ENV === 'development'
+            ? new FbiSimulator((status) => this.#updateStatus(status))
+            : null;
+
+        if (!this.simulator) {
+            this.#startStatusReader();
+        }
     }
 
     restart(cfg) {
@@ -25,7 +34,7 @@ class Slideshow extends EventEmitter {
         this.isActive = true;
         this.emit('slideStateChange', this.getState());
 
-        this.#buildConfigFile(cfg.directories);
+        const totalImages = this.#buildConfigFile(cfg.directories);
 
         const options = [
             `-nointeractive`,
@@ -40,12 +49,21 @@ class Slideshow extends EventEmitter {
             `-commands ${config.getFbiCommandsPath()}`
         ].join(" ");
 
-        setTimeout(() => {
+        this.launchTimer = setTimeout(() => {
             system.execute(`sudo fbi ${options}`);
         }, 1000);
+
+        this.simulator?.start({
+            secondsPerImage: cfg.timePerSlide,
+            totalImages,
+            statusline: cfg.showNames,
+        });
     }
 
     stop() {
+        // A pending launch would bring fbi back after the stop
+        clearTimeout(this.launchTimer);
+        this.simulator?.stop();
         this.isActive = false;
         this.status = {};
         this.emit('slideStateChange', this.getState() );
@@ -77,6 +95,11 @@ class Slideshow extends EventEmitter {
     }
 
     #sendCommandToFbi(command) {
+        if (this.simulator) {
+            this.simulator.send(command);
+            return;
+        }
+
         fs.open(config.getFbiCommandsPath(), constants.O_WRONLY | constants.O_NONBLOCK, (err, fd) => {
             if (err) {
             if (err.code === 'ENXIO')
@@ -100,14 +123,7 @@ class Slideshow extends EventEmitter {
             buffer += chunk;
 
             try {
-                const status = JSON.parse(buffer);
-                const statusChanged = JSON.stringify(this.status) !== JSON.stringify(status);
-                this.status = status;
-                
-                if (statusChanged) {
-                    this.emit('slideStateChange', this.getState());
-                }
-                
+                this.#updateStatus(JSON.parse(buffer));
                 buffer = "";
             } catch (e) {
                 // Incomplete JSON received, waiting for more data
@@ -123,16 +139,26 @@ class Slideshow extends EventEmitter {
         });
     }
 
+    #updateStatus(status) {
+        const statusChanged = JSON.stringify(this.status) !== JSON.stringify(status);
+        this.status = status;
+
+        if (statusChanged) {
+            this.emit('slideStateChange', this.getState());
+        }
+    }
+
     #buildConfigFile(directories) {
         let data = "";
         directories.forEach((directory) => {
             const images = storage.listImages(directory);
             images.forEach((image) => {
-                const imgPath = path.join(config.getContainersPath(), directory, image);
+                const imgPath = path.join(config.getFoldersPath(), directory, image);
                 data += imgPath + "\n";
             });
         });
         fs.writeFileSync(config.getImageListFilePath(), data);
+        return data.split("\n").length - 1;
     }
 
     getState() {

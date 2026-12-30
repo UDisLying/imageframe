@@ -4,7 +4,7 @@ block content
     +pageHeader(__('Slideshow'), __('SlideshowDesc'))
     .split
         .stack
-            +player()
+            +player(true)
 
             section.panel
                 h2= __('Duration')
@@ -30,7 +30,7 @@ block content
                         input.form-control#SLIDE_SHOW_HOURS(type='number' inputmode='numeric' min='0' autocomplete='off')
                     label.field
                         span.field-label= __('Minutes')
-                        input.form-control#SLIDE_SHOW_MINUTES(type='number' inputmode='numeric' min='0' max='59' autocomplete='off')
+                        input.form-control#SLIDE_SHOW_MINUTES(type='number' inputmode='numeric' min='0' max='1439' autocomplete='off')
                 button.btn.btn-accent.w-100.mt-3#start-slideshow(type='button')
                     i.bi.bi-play-fill
                     |  #{__('StartSlideshow')}

@@ -9,18 +9,22 @@ include mixins
         { id: 'system', href: '/system', icon: 'sliders', activeIcon: 'sliders', label: __('System') },
     ];
     const clientStrings = [
-        'Delete', 'DeleteImages', 'ImagesDeleteConfirm', 'DirectoryRenameDuplicate', 'FilesSkipped', 'Hours',
-        'CheckingPreview', 'Loading', 'LocalTime', 'NoLogs', 'NoPhotos', 'NoPreview', 'NoSearchResults',
+        'Delete', 'DeleteImages', 'ImagesDeleteConfirm', 'DirectoryExists', 'FilesSkipped', 'Hours',
+        'CreateDirectory', 'Create', 'RenameDirectory', 'Rename', 'DeleteDirectory', 'DirectoryDeleteConfirm',
+        'CheckingPreview', 'Loading', 'LocalTime', 'NoLogs', 'NoPreview',
         'NothingPlaying', 'Paused', 'Pause/Resume', 'PhotoCount', 'PhotoSearchResults', 'Playing', 'PreviewUnavailable',
         'RequestFailed', 'Saved', 'ScreenTurnedOff', 'ScreenTurnedOn', 'SelectDirectoryFirst', 'SelectedCount',
         'SlideshowStarted', 'Start', 'Stopped', 'UnsavedChanges', 'UploadInto', 'UploadFailed',
         'UploadPreparing', 'UploadSending', 'UploadProcessing', 'UploadNetworkError', 'UploadTooLarge',
-        'UploadRequestInvalid', 'CheckingForUpdates', 'Connectivity', 'ConnectivityDesc', 'DeviceDetails',
+        'CheckingForUpdates', 'Connectivity', 'ConnectivityDesc', 'DeviceDetails',
         'DeviceDetailsDesc', 'LogsUnavailable', 'LogsUpdated', 'MetricsLoading', 'MetricsUnavailable',
         'MetricsUpdated', 'NetworkDownload', 'NetworkUpload', 'Performance', 'PerformanceDesc',
-        'SchedulePreviewUnavailable', 'ScheduledStart', 'ScheduledStop', 'TimeZone', 'UpcomingEvents',
+        'SchedulePreviewUnavailable', 'ActiveNow', 'NextDay', 'TimeZone', 'UpcomingEvents',
         'NoUpcomingEvents', 'UnsavedSchedulePreview', 'SoftwareUpToDate', 'SoftwareUpdateAvailable',
-        'VersionCheckFailed',
+        'VersionCheckFailed', 'Yes', 'No',
+        'ScheduleDurationRequired', 'ScheduleDayRequired', 'ScheduleFolderRequired',
+        'Manual', 'NoPlannedEnd', 'OutlookEnds',
+        'OutlookNext', 'OutlookNextUntil', 'OutlookNow', 'NoUpcomingSlideshow',
     ];
     const strings = Object.fromEntries(clientStrings.map((key) => [key, __(key)]));
 
@@ -64,7 +68,7 @@ html(lang=getLocale() data-bs-theme='dark')
 
         footer.shell.site-footer
             span Software-Version: #{__version}
-            span © 2025 Moritz Biering. All Rights Reserved.
+            span © 2026 Moritz Biering. All Rights Reserved.
 
         nav.tabbar
             +navLinks()
@@ -83,7 +87,7 @@ html(lang=getLocale() data-bs-theme='dark')
         .toast-stack#toasts(aria-live='polite')
 
         script(src='/assets/vendor/jquery/jquery.min.js')
-        script(src='/assets/vendor/bootstrap/js/bootstrap.min.js')
+        script(src='/assets/vendor/bootstrap/js/bootstrap.bundle.min.js')
         script(src='/assets/vendor/viewerjs/viewer.min.js')
         script(src='/javascripts/ui.js')
         block scripts

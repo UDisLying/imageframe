@@ -60,6 +60,13 @@
         save();
     });
 
+    window.addEventListener('beforeunload', (event) => {
+        if (dirty) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    });
+
     $('[name="duration"]').on('change', function() {
         $('#custom-duration').prop('hidden', this.value !== 'custom');
     });

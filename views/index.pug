@@ -2,43 +2,25 @@ extends layout
 
 block content
     +pageHeader(__('Home'))
-    .split
-        +player()
-
-        .stack
-            section.panel
-                h2= __('Frame')
-                .action-grid
-                    button.action-tile(type='button' data-screen='on')
-                        i.bi.bi-brightness-high
-                        |  #{__('SwitchOnScreen')}
-                    button.action-tile(type='button' data-screen='off')
-                        i.bi.bi-moon
-                        |  #{__('SwitchOffScreen')}
-                    form(method='post' action='/power/reboot' data-confirm=__('RebootConfirm') data-confirm-title=__('Reboot'))
-                        button.action-tile(type='submit')
-                            i.bi.bi-arrow-repeat
-                            |  #{__('Reboot')}
-                    form(method='post' action='/power/off' data-confirm=__('ShutdownConfirm') data-confirm-title=__('Shutdown') data-confirm-danger)
-                        button.action-tile.danger(type='submit')
-                            i.bi.bi-power
-                            |  #{__('Shutdown')}
-
-            section.panel
-                h2= __('Directories')
-                if folders.length
-                    .folder-strip
-                        each folder in folders
-                            a.folder-link(href='/image?folder=' + encodeURIComponent(folder.name))
-                                span.thumb
-                                    +cover(folder)
-                                span.name= folder.name
-                                span.count= folder.count
-                else
-                    .empty-state
-                        i.bi.bi-folder-plus
-                        p= __('NoFolders')
-                        a.btn.btn-accent(href='/directory')= __('CreateDirectory')
+    +player()(class='player-hero')
+        .frame-group.is-screen(role='group' aria-labelledby='screen-controls')
+            span.frame-label#screen-controls= __('Screen')
+            button.frame-button(type='button' data-screen='on')
+                i.bi.bi-brightness-high
+                |  #{__('SwitchOnScreen')}
+            button.frame-button(type='button' data-screen='off')
+                i.bi.bi-moon
+                |  #{__('SwitchOffScreen')}
+        .frame-group.is-device(role='group' aria-labelledby='device-controls')
+            span.frame-label#device-controls= __('DeviceDetails')
+            form(method='post' action='/power/reboot' data-confirm=__('RebootConfirm') data-confirm-title=__('Reboot'))
+                button.frame-button(type='submit')
+                    i.bi.bi-arrow-repeat
+                    |  #{__('Reboot')}
+            form(method='post' action='/power/off' data-confirm=__('ShutdownConfirm') data-confirm-title=__('Shutdown') data-confirm-danger)
+                button.frame-button.danger(type='submit')
+                    i.bi.bi-power
+                    |  #{__('Shutdown')}
 
 block scripts
     script(src='/javascripts/player.js')

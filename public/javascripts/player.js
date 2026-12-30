@@ -5,7 +5,11 @@
     const player = document.querySelector('[data-player]');
     const $player = $(player);
     const $image = $player.find('[data-player-image]');
+    const $info = $player.find('[data-player-title], [data-player-meta], [data-player-details]');
+    const $outlook = $player.find('[data-outlook]');
     let state = { active: false, status: {} };
+    let outlookActive;
+    let outlookRequest = 0;
     let previewTimer = null;
     let previewCapability = 'unknown';
 
@@ -36,7 +40,7 @@
             previewTimer = null;
             previewCapability = 'unknown';
             showPlaceholder(ui.t('NothingPlaying'));
-            $player.find('[data-player-title], [data-player-meta]').prop('hidden', true);
+            $info.prop('hidden', true);
             return;
         }
 
@@ -57,28 +61,71 @@
             } else {
                 showPlaceholder(ui.t('CheckingPreview'));
             }
-            $player.find('[data-player-title], [data-player-meta]').prop('hidden', true);
+            $info.prop('hidden', true);
             return;
         }
 
         clearTimeout(previewTimer);
         previewTimer = null;
         previewCapability = 'available';
-        $player.find('[data-player-title], [data-player-meta]').prop('hidden', false);
+        $info.prop('hidden', false);
 
         const [folder, name] = status.image_path.split('/').slice(-2);
-        const url = '/image/view/' + encodeURIComponent(folder) + '/' + encodeURIComponent(name);
+        const url = '/folders/' + encodeURIComponent(folder) + '/images/' + encodeURIComponent(name);
         if ($image.attr('src') !== url) {
             $image.attr('src', url);
         }
         $image.prop('hidden', false);
         $player.find('[data-player-placeholder]').prop('hidden', true);
         $player.find('[data-player-title]').text(folder + ' · ' + name);
-        $player.find('[data-player-meta]').text([
-            status.image_number + ' / ' + status.total_images,
-            status.image_width + '×' + status.image_height,
-            new Date(status.timestamp * 1000).toLocaleTimeString(document.documentElement.lang),
-        ].join(' · '));
+
+        const position = status.image_number + ' / ' + status.total_images;
+        const resolution = status.image_width + '×' + status.image_height;
+        const switched = new Date(status.timestamp * 1000);
+        const lang = document.documentElement.lang;
+        const timeOptions = { hourCycle: 'h23' };
+
+        // A page has either the one-line summary or the detail list
+        $player.find('[data-player-meta]')
+            .text([position, resolution, switched.toLocaleTimeString(lang, timeOptions)].join(' · '));
+        $player.find('[data-player-position]').text(position);
+        $player.find('[data-player-resolution]').text(resolution);
+        $player.find('[data-player-statusline]').text(ui.t(status.statusline ? 'Yes' : 'No'));
+        $player.find('[data-player-switched]').text(switched.toLocaleTimeString(lang, timeOptions));
+    }
+
+    function describeOutlook({ current, next }) {
+        const upcoming = next && (next.end
+            ? ui.t('OutlookNextUntil', next.name, next.start, next.end)
+            : ui.t('OutlookNext', next.name, next.start));
+        if (!current) {
+            return upcoming || ui.t('NoUpcomingSlideshow');
+        }
+        const ending = current.end ? ui.t('OutlookEnds', current.end) : ui.t('NoPlannedEnd');
+        return [ui.t('OutlookNow', current.name), ending, upcoming].filter(Boolean).join(' · ');
+    }
+
+    async function loadOutlook() {
+        const request = ++outlookRequest;
+        let outlook;
+        try {
+            const response = await fetch('/slide/outlook');
+            if (!response.ok) {
+                throw new Error(response.statusText);
+            }
+            outlook = await response.json();
+        } catch (error) {
+            console.error('Failed to load the slideshow outlook:', error);
+        }
+        // A newer request wins over a slower, older one
+        if (request !== outlookRequest) {
+            return;
+        }
+        if (!outlook) {
+            $outlook.prop('hidden', true);
+            return;
+        }
+        $outlook.text(describeOutlook(outlook)).prop('hidden', false);
     }
 
     async function start() {
@@ -113,7 +160,13 @@
     source.onmessage = (event) => {
         state = JSON.parse(event.data);
         render();
+        if (state.active !== outlookActive) {
+            outlookActive = state.active;
+            loadOutlook();
+        }
     };
+    // Catches schedules applied elsewhere and the change of day
+    setInterval(loadOutlook, 30000);
     window.addEventListener('beforeunload', () => {
         source.close();
         clearTimeout(previewTimer);

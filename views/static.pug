@@ -12,12 +12,15 @@ block content
 block scripts
     if shouldReload
         script.
+            let wasOffline = !#{!!waitForDisconnect};
             setInterval(function() {
                 fetch("/")
                     .then(response => {
-                        if (response.ok) {
+                        if (response.ok && wasOffline) {
                             window.location.href = "/";
+                        } else if (!response.ok) {
+                            wasOffline = true;
                         }
                     })
-                    .catch(() => {});
+                    .catch(() => { wasOffline = true; });
             }, 5000);

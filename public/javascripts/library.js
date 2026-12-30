@@ -3,12 +3,19 @@
 
     const MAX_FILE_SIZE = 32 * 1024 * 1024;
     const FILE_PATTERN = /\.(jpe?g|png)$/i;
+    const FOLDER_SEARCH_THRESHOLD = 8;
 
     const images = JSON.parse(document.getElementById('library').dataset.images);
     const grid = document.getElementById('photos');
+    const folderInput = document.getElementById('folder-name');
+    const folderModal = bootstrap.Modal.getOrCreateInstance('#folder-modal');
     const selected = new Set();
+    const exists = (name) => Object.hasOwn(images, name);
+    const folderNames = () => Object.keys(images).sort();
+    const folderUrl = (name) => '/folders/' + encodeURIComponent(name);
+    const imagesUrl = (name) => folderUrl(name) + '/images';
     let folder = [new URLSearchParams(location.search).get('folder'), localStorage.getItem('folder')]
-        .find((name) => name in images) || Object.keys(images)[0];
+        .find(exists) || folderNames()[0];
     let selecting = false;
     let viewer = null;
     let visibleImages = [];
@@ -16,6 +23,7 @@
     let retryFolder = null;
     let uploading = false;
     let uploadFailures = [];
+    let renaming = null;
 
     function updateSelection() {
         grid.querySelectorAll('.photo').forEach((photo) => {
@@ -38,9 +46,10 @@
     }
 
     function renderPhotos() {
+        const all = images[folder] || [];
         const query = $('#photo-search').val().trim().toLocaleLowerCase();
         const sort = $('#photo-sort').val();
-        visibleImages = images[folder].filter((image) => image.toLocaleLowerCase().includes(query));
+        visibleImages = all.filter((image) => image.toLocaleLowerCase().includes(query));
         if (sort === 'name-asc' || sort === 'name-desc') {
             visibleImages.sort((first, second) => {
                 const order = first.localeCompare(second, document.documentElement.lang, {
@@ -54,10 +63,10 @@
         grid.replaceChildren(...visibleImages.map((image) => {
             const item = document.createElement('li');
             const button = $('<button type="button" class="photo">').attr('data-name', image)[0];
-            const imagePath = '/image/view/' + encodeURIComponent(folder) + '/' + encodeURIComponent(image);
+            const imagePath = imagesUrl(folder) + '/' + encodeURIComponent(image);
             $('<img loading="lazy">')
                 .attr({
-                    src: '/image/thumbnail/' + encodeURIComponent(folder) + '/' + encodeURIComponent(image),
+                    src: folderUrl(folder) + '/thumbnails/' + encodeURIComponent(image),
                     'data-original': imagePath,
                     alt: image,
                 })
@@ -66,12 +75,12 @@
             return item;
         }));
 
-        const hasQuery = query.length > 0;
-        $('#photo-count').text(hasQuery
-            ? ui.t('PhotoSearchResults', visibleImages.length, images[folder].length)
-            : ui.t('PhotoCount', images[folder].length));
-        $('#photos-empty').prop('hidden', visibleImages.length > 0);
-        $('#photos-empty-text').text(hasQuery ? ui.t('NoSearchResults') : ui.t('NoPhotos'));
+        $('#photo-count').text(query
+            ? ui.t('PhotoSearchResults', visibleImages.length, all.length)
+            : ui.t('PhotoCount', all.length));
+        $('#dropzone').prop('hidden', all.length > 0);
+        $('#photo-filters').prop('hidden', all.length === 0);
+        $('#photos-empty').prop('hidden', all.length === 0 || visibleImages.length > 0);
         $('#select-mode').prop('hidden', selecting || visibleImages.length === 0);
 
         if (viewer) {
@@ -84,18 +93,127 @@
         updateSelection();
     }
 
+    function folderItem(name) {
+        const label = $('<span class="name">');
+        // Allow line breaks after _ and -, e.g. Kalender_|2000
+        name.split(/(?<=[_-])/).forEach((part) => label.append(document.createTextNode(part), '<wbr>'));
+        return $('<button type="button" class="folder-item">')
+            .attr({ 'data-folder': name, 'data-folder-item': name })
+            .append(label, $('<small>').text(images[name].length))[0];
+    }
+
+    function renderFolders() {
+        const names = folderNames();
+        $('#folder-list').empty().append(names.map(folderItem));
+        const search = document.getElementById('folder-search');
+        search.hidden = names.length <= FOLDER_SEARCH_THRESHOLD;
+        if (search.hidden) {
+            search.value = '';
+        }
+        // Applies the current filter to the new list
+        search.dispatchEvent(new Event('input'));
+        $('#no-folders').prop('hidden', names.length > 0);
+        $('#library-layout').prop('hidden', names.length === 0);
+    }
+
     function showFolder(name) {
         folder = name;
-        localStorage.setItem('folder', name);
-        history.replaceState(null, '', '?folder=' + encodeURIComponent(name));
+        if (name) {
+            localStorage.setItem('folder', name);
+        }
+        history.replaceState(null, '', name ? '?folder=' + encodeURIComponent(name) : location.pathname);
 
-        $('#folder-chips .chip').each(function() {
+        $('#folder-list .folder-item').each(function() {
             const active = this.dataset.folder === name;
             $(this).toggleClass('active', active).attr('aria-pressed', active);
         });
 
-        $('#upload-target').text(ui.t('UploadInto', name));
+        $('#folder-current, #folder-title').text(name || '');
+        setFolderMenu(false);
+        $('#upload-target, #drop-target').text(ui.t('UploadInto', name));
         setSelecting(false);
+    }
+
+    // On small screens the folder list is collapsed behind a button
+    function setFolderMenu(open) {
+        $('#folder-nav').toggleClass('open', open);
+        $('#folder-toggle').attr('aria-expanded', open);
+        if (open) {
+            revealCurrentFolder();
+        }
+    }
+
+    // Brings the current folder into view without scrolling the page
+    function revealCurrentFolder() {
+        const list = document.getElementById('folder-list');
+        const current = list.querySelector('.active');
+        if (current) {
+            list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
+        }
+    }
+
+    function validateFolderName() {
+        const taken = folderInput.value !== renaming && exists(folderInput.value);
+        folderInput.setCustomValidity(taken ? ui.t('DirectoryExists') : '');
+    }
+
+    function openFolderDialog(name) {
+        renaming = name;
+        $('#folder-modal-title').text(ui.t(name ? 'RenameDirectory' : 'CreateDirectory'));
+        $('#folder-submit').text(ui.t(name ? 'Rename' : 'Create'));
+        folderInput.value = name || '';
+        validateFolderName();
+        folderModal.show();
+    }
+
+    async function saveFolder() {
+        const previous = renaming;
+        const name = folderInput.value;
+        if (name === previous) {
+            folderModal.hide();
+            return;
+        }
+        $('#folder-submit').prop('disabled', true);
+        const saved = previous
+            ? await ui.sendJson('PATCH', folderUrl(previous), { name })
+            : await ui.sendJson('POST', '/folders', { name });
+        $('#folder-submit').prop('disabled', false);
+        if (!saved) {
+            return;
+        }
+        folderModal.hide();
+
+        images[name] = previous ? images[previous] : [];
+        if (previous) {
+            delete images[previous];
+            if (retryFolder === previous) {
+                retryFolder = name;
+            }
+        }
+        renderFolders();
+        showFolder(name);
+    }
+
+    async function deleteFolder() {
+        const name = folder;
+        const accepted = await ui.confirm({
+            title: ui.t('DeleteDirectory'),
+            text: ui.t('DirectoryDeleteConfirm', name),
+            danger: true,
+            confirmLabel: ui.t('Delete'),
+        });
+        if (!accepted || !await ui.sendJson('DELETE', folderUrl(name))) {
+            return;
+        }
+
+        const position = folderNames().indexOf(name);
+        delete images[name];
+        const names = folderNames();
+        if (retryFolder === name || names.length === 0) {
+            queueFiles([]);
+        }
+        renderFolders();
+        showFolder(names[Math.min(position, names.length - 1)]);
     }
 
     function queueFiles(files) {
@@ -111,12 +229,17 @@
         $('#upload-count, #upload-errors').empty().prop('hidden', true);
         $('#upload-start').prop('hidden', false);
         $('#upload-retry').prop('hidden', true);
+        // Files can be dropped while scrolled far down
+        if (queue.length > 0) {
+            document.getElementById('upload-queue').scrollIntoView({ block: 'nearest' });
+        }
     }
 
     function setUploading(value) {
         uploading = value;
         $('#upload-queue .progress').prop('hidden', !value);
-        $('#upload-start, #upload-cancel, #file-input, #folder-chips .chip').prop('disabled', value);
+        $('#upload-start, #upload-cancel, #upload-button, #dropzone, #folder-actions').prop('disabled', value);
+        $('#folder-list .folder-item, [data-folder-create]').prop('disabled', value);
         $('#upload-retry').prop('disabled', value);
     }
 
@@ -126,7 +249,7 @@
 
     async function refreshFolder(name) {
         try {
-            const response = await fetch('/image/list/' + encodeURIComponent(name));
+            const response = await fetch(imagesUrl(name));
             if (!response.ok) {
                 throw new Error(response.statusText);
             }
@@ -135,7 +258,7 @@
             console.warn('Unable to refresh the folder:', name, error);
             return;
         }
-        $('#folder-chips .chip').filter((_, chip) => chip.dataset.folder === name)
+        $('#folder-list .folder-item').filter((_, item) => item.dataset.folder === name)
             .find('small').text(images[name].length);
         renderPhotos();
     }
@@ -158,8 +281,7 @@
 
         const files = queue;
         uploadFailures = await window.uploadPhotos(
-            '/image/upload',
-            target,
+            imagesUrl(target),
             files,
             (file, status) => $('#upload-status').text(file.name + ': ' + status),
             (done, total) => $('#upload-count').text(done + ' / ' + total),
@@ -171,15 +293,15 @@
             }
         );
 
-        if (uploadFailures.length === 0) {
-            uploading = false;
-            location.reload();
-            return;
-        }
         if (uploadFailures.length < files.length) {
             await refreshFolder(target);
         }
         setUploading(false);
+        if (uploadFailures.length === 0) {
+            queueFiles([]);
+            ui.toast(ui.t('Saved'));
+            return;
+        }
 
         retryFolder = target;
         queue = uploadFailures.map(({ file }) => file);
@@ -197,20 +319,35 @@
     async function deleteSelected() {
         const accepted = await ui.confirm({
             title: ui.t('DeleteImages'),
-            text: ui.t('ImagesDeleteConfirm') + ' (' + ui.t('SelectedCount', selected.size) + ')',
+            text: ui.t('ImagesDeleteConfirm', selected.size),
             danger: true,
+            confirmLabel: ui.t('Delete'),
         });
         if (!accepted) {
             return;
         }
-        const form = document.getElementById('delete-form');
-        const field = (name, value) => $('<input type="hidden">').attr('name', name).val(value)[0];
-        form.replaceChildren(field('fdird', folder), ...Array.from(selected, (image) => field('fimgd', image)));
-        form.submit();
+        const target = folder;
+        $('#delete-selected').prop('disabled', true);
+        await ui.sendJson('DELETE', imagesUrl(target), { names: [...selected] });
+        await refreshFolder(target);
+        setSelecting(false);
     }
 
-    $('#folder-chips').on('click', '.chip', function() {
+    $('#folder-list').on('click', '.folder-item', function() {
         showFolder(this.dataset.folder);
+    });
+    $('#folder-toggle').on('click', () => setFolderMenu(!$('#folder-nav').hasClass('open')));
+    $('[data-folder-create]').on('click', () => openFolderDialog(null));
+    $('#folder-rename').on('click', () => openFolderDialog(folder));
+    $('#folder-delete').on('click', deleteFolder);
+    $('#folder-name').on('input', () => {
+        validateFolderName();
+        folderInput.reportValidity();
+    });
+    $('#folder-modal').on('shown.bs.modal', () => folderInput.select());
+    $('#folder-form').on('submit', (event) => {
+        event.preventDefault();
+        saveFolder();
     });
 
     $(grid).on('click', '.photo', function(event) {
@@ -236,6 +373,7 @@
     });
     $('#delete-selected').on('click', deleteSelected);
 
+    $('#upload-button, #dropzone').on('click', () => $('#file-input').trigger('click'));
     $('#file-input').on('change', function() {
         queueFiles(this.files);
         this.value = '';
@@ -250,22 +388,23 @@
 
     // Accept drops anywhere on the page and keep the browser from opening the file
     const isFileDrag = (event) => event.dataTransfer.types.includes('Files');
+    const setDropping = (value) => $('#drop-overlay').prop('hidden', !value);
     window.addEventListener('dragover', (event) => {
         if (isFileDrag(event)) {
             event.preventDefault();
-            $('#dropzone').addClass('dragging');
+            setDropping(!uploading && !!folder);
         }
     });
     window.addEventListener('dragleave', (event) => {
         if (!event.relatedTarget) {
-            $('#dropzone').removeClass('dragging');
+            setDropping(false);
         }
     });
     window.addEventListener('drop', (event) => {
         if (isFileDrag(event)) {
             event.preventDefault();
-            $('#dropzone').removeClass('dragging');
-            if (!uploading) {
+            setDropping(false);
+            if (!uploading && folder) {
                 queueFiles(event.dataTransfer.files);
             }
         }
@@ -277,5 +416,7 @@
         }
     });
 
+    renderFolders();
     showFolder(folder);
+    revealCurrentFolder();
 })();
