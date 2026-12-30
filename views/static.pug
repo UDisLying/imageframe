@@ -1,19 +1,26 @@
 extends layout
 
 block content
-    div(class='container')
-        h2() #{header}
-        p() #{description}
+    .panel.empty-state
+        if shouldReload
+            .spinner-border.mb-3(role='status' aria-label=header)
+        else
+            i.bi.bi-arrow-repeat
+        h1.h4.text-body= header
+        p.mb-0= description
 
-    script.
-        if (#{shouldReload}) {
+block scripts
+    if shouldReload
+        script.
+            let wasOffline = !#{!!waitForDisconnect};
             setInterval(function() {
                 fetch("/")
                     .then(response => {
-                        if (response.ok) {
+                        if (response.ok && wasOffline) {
                             window.location.href = "/";
+                        } else if (!response.ok) {
+                            wasOffline = true;
                         }
                     })
-                    .catch(() => {});
+                    .catch(() => { wasOffline = true; });
             }, 5000);
-        }

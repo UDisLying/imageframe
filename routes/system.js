@@ -1,30 +1,65 @@
 const express = require('express');
-const { execSync } = require('child_process');
+const { promisify } = require('util');
+const { execFile: execFileCallback } = require('child_process');
 const si = require('systeminformation');
 const router = express.Router();
 const system = require('../util/system');
-const storage = require('../util/storage');
+const execFile = promisify(execFileCallback);
+
+async function getMainDisplay() {
+    try {
+        const { stdout } = await execFile('fbset', ['-s'], {
+            encoding: 'utf8',
+            timeout: 2000,
+        });
+        const match = stdout.match(/geometry\s+(\d+)\s+(\d+)/);
+        if (match) {
+            return {
+                currentResX: parseInt(match[1], 10),
+                currentResY: parseInt(match[2], 10),
+            };
+        }
+        return { currentResX: 0, currentResY: 0 };
+    } catch (error) {
+        const graphics = await si.graphics();
+        const displays = graphics.displays;
+        return displays.find(display => display.main)
+            || displays[0]
+            || { currentResX: 0, currentResY: 0 };
+    }
+}
 
 router.get('/', function (req, res) {
-    res.locals = {
+    res.render('system', {
+        title: res.__('System'),
+        page: 'system',
         currVersion: system.getInstalledVersion().trim(),
-        newestVersion: system.getLatestVersion().trim(),
-        tmpFiles: storage.countFilesInTmpDir(),
-    };
+    });
+});
 
-    res.render('system', { title: res.__('System') });
+router.get('/latest-version', async function(req, res) {
+    try {
+        const version = await system.getLatestVersion();
+        res.json({ version });
+    } catch (error) {
+        console.error('Failed to check the latest imageframe version:', error);
+        res.status(503).json({ error: res.__('VersionCheckFailed') });
+    }
 });
 
 router.get('/metrics', async (req, res) => {
     try {
-        const cpu = await si.currentLoad();
-        const mem = await si.mem();
-        const disks = await si.fsSize();
-        const networkInterfaces = await si.networkInterfaces()
-        const networkStats = await si.networkStats();
-        const temp = await si.cpuTemperature();
-        const time = si.time();
-        const os = await si.osInfo();
+        const [cpu, mem, disks, networkInterfaces, networkStats, temp, os, mainDisplay, time] = await Promise.all([
+            si.currentLoad(),
+            si.mem(),
+            si.fsSize(),
+            si.networkInterfaces(),
+            si.networkStats(),
+            si.cpuTemperature(),
+            si.osInfo(),
+            getMainDisplay(),
+            si.time(),
+        ]);
 
         let rootFs = disks.find(disk => disk.mount === '/' || disk.mount === 'C:\\');
         if (!rootFs) {
@@ -61,37 +96,6 @@ router.get('/metrics', async (req, res) => {
             }
         }
 
-        // Try to get resolution using fbset -s
-        let mainDisplay = {
-            currentResX: 0,
-            currentResY: 0,
-        };
-
-        try {
-            const fbsetOutput = execSync('fbset -s', { encoding: 'utf8' });
-            const match = fbsetOutput.match(/geometry\s+(\d+)\s+(\d+)/);
-            if (match) {
-                mainDisplay.currentResX = parseInt(match[1], 10);
-                mainDisplay.currentResY = parseInt(match[2], 10);
-            }
-        } catch (e) {
-            // fallback to systeminformation graphics
-            const graphics = await si.graphics();
-            const displays = graphics.displays;
-            let siDisplay = displays.find(display => display.main);
-            if (!siDisplay) {
-                if (displays.length > 0) {
-                    siDisplay = displays[0];
-                } else {
-                    siDisplay = {
-                        currentResX: 0,
-                        currentResY: 0,
-                    }
-                }
-            }
-            mainDisplay = siDisplay;
-        }
-
         const kbFactor = 1024 ** 1;
         const gbFactor = 1024 ** 3;
 
@@ -125,14 +129,9 @@ router.get('/metrics', async (req, res) => {
             }
         });
     } catch (err) {
+        console.error('Failed to fetch system metrics:', err);
         res.status(500).json({ error: 'Failed to fetch system metrics' });
     }
-});
-
-router.post('/clear-tmp-dir', function (req, res) {
-    storage.clearTmpDir();
-
-    res.redirect('/system');
 });
 
 module.exports = router;

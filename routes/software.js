@@ -7,7 +7,8 @@ router.post('/update', function(req, res) {
             title: res.__('Imageframe'),
             header: res.__('UpdateHeader'),
             description: res.__('UpdateDesc'),
-            shouldReload: false,
+            shouldReload: true,
+            waitForDisconnect: true,
         }
     );
 

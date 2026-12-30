@@ -10,12 +10,16 @@ const slideshow = require('../util/slideshow');
 const upload = multer();
 
 router.get('/', async function(req, res) {
-    res.locals = {
-        imageContainers: storage.listContainers(),
-        data: await data.ModeSlide.Configuration(),
-    };
+    const folders = storage.summarizeFolders();
+    const cfg = await data.ModeSlide.Configuration();
 
-    res.render('slide', { title: res.__('Slideshow') });
+    res.render('slide', {
+        title: res.__('Slideshow'),
+        page: 'slide',
+        folders: folders,
+        data: cfg,
+        hasSelection: folders.some((folder) => cfg.directories.includes(folder.name)),
+    });
 });
 
 router.get('/status', async (req, res) => {
@@ -27,6 +31,40 @@ router.get('/status', async (req, res) => {
     } catch (err) {
         res.status(500).json({ error: 'Failed to fetch display information' });
     }
+});
+
+router.get('/outlook', async (req, res) => {
+    const { current, next } = await scheduler.getOutlook();
+    const locale = res.getLocale();
+    const formatTime = (date, namedDay = new Date(), includeDate = false) => {
+        const time = new Intl.DateTimeFormat(res.getLocale(), {
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        }).format(date);
+        if (date.toDateString() === namedDay.toDateString()) {
+            return time;
+        }
+        const day = includeDate
+            ? new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(date)
+            : new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date);
+        return `${day} ${time}`;
+    };
+    const nameOf = (event) => event.scheduleId === undefined
+        ? res.__('Manual')
+        : event.scheduleName || res.__('Schedule');
+
+    res.json({
+        current: current && {
+            name: nameOf(current.event),
+            end: current.end ? formatTime(current.end) : null,
+        },
+        next: next && {
+            name: nameOf(next.event),
+            start: formatTime(next.start, new Date(), true),
+            end: next.end ? formatTime(next.end, next.start) : null,
+        },
+    });
 });
 
 // Server-Sent Events endpoint for real-time status updates
@@ -68,11 +106,11 @@ router.get('/status/stream', (req, res) => {
 router.post('/save', upload.none(), async function(req, res) {
     var ms = data.ModeSlide.FromData(req.body);
 
-    await kvStore.load();
-    var defaults = kvStore.getDefault("defaults", {});
-    defaults["slide"] = ms;
-    kvStore.set("defaults", defaults);
-    await kvStore.save();
+    await kvStore.update((settings) => {
+        const defaults = settings.defaults || {};
+        defaults.slide = ms;
+        settings.defaults = defaults;
+    });
 
     res.json({ success: true, message: 'Settings saved successfully' });
 });
@@ -82,13 +120,14 @@ router.post('/start', upload.none(), async function(req, res) {
     const cfg = await data.ModeSlide.Configuration();
 
     const startEvent = new data.Event(new Date(), data.EventActions.START, { mode: 'slide', data: cfg });
+    scheduler.cancelManualStop();
     scheduler.executeEvent(startEvent);
     if (duration.hours > 0 || duration.minutes > 0) {
         var stopDate = new Date();
         stopDate.setHours(stopDate.getHours() + duration.hours);
         stopDate.setMinutes(stopDate.getMinutes() + duration.minutes);
         const endEvent = new data.Event(stopDate, data.EventActions.STOP, {});
-        scheduler.scheduleEvent(endEvent);
+        scheduler.scheduleManualStop(endEvent);
     }
 
     res.json({ success: true, message: 'Slideshow started successfully' });
@@ -96,6 +135,7 @@ router.post('/start', upload.none(), async function(req, res) {
 
 router.post('/stop', function(req, res) {
     const stopEvent = new data.Event(new Date(), data.EventActions.STOP, {});
+    scheduler.cancelManualStop();
     scheduler.executeEvent(stopEvent);
 
     res.json({ success: true, message: 'Slideshow stopped successfully' });

@@ -1,6 +1,9 @@
 extends layout
 
 block content
-  h1= message
-  h2= error.status
-  pre #{error.stack}
+    .panel.empty-state
+        i.bi.bi-exclamation-triangle
+        h1.h4.text-body= message
+        h2.h6= error.status
+        if error.stack
+            pre.log.text-start= error.stack

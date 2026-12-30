@@ -1,5 +1,7 @@
 
-const fetch = require('node-fetch');
+const fetch = globalThis.fetch.bind(globalThis);
+
+const ATTEMPT_TIMEOUT = 10000;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(() => resolve(), ms));
 
@@ -15,7 +17,7 @@ const retryFetch = (
         if (timeout) setTimeout(() => reject('error: timeout'), timeout);
 
         const wrapper = (n) => {
-            fetch(url, fetchOptions)
+            fetch(url, { signal: AbortSignal.timeout(ATTEMPT_TIMEOUT), ...fetchOptions })
                 .then((res) => resolve(res))
                 .catch(async (err) => {
                     if (n > 0) {

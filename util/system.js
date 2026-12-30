@@ -2,7 +2,6 @@ const { exec, execSync } = require('child_process');
 const path = require('path');
 const config = require('./config');
 const https = require("https");
-const deasync = require("deasync");
 
 class System {
     static shutdown() {
@@ -39,30 +38,32 @@ class System {
     }
 
     static getLatestVersion() {
-        let done = false;
-        let latestTag = "";
-
-        https.get(`https://api.github.com/repos/${global.__owner}/${global.__repo}/tags`, {
-            headers: { "User-Agent": "Node.js" },
-        }, (res) => {
-            let data = "";
-            res.on("data", chunk => data += chunk);
-            res.on("end", () => {
-                try {
-                    const tags = JSON.parse(data);
-                    latestTag = tags.length > 0 ? tags[0].name : "";
-                } catch (error) {
-                    latestTag = "";
-                }
-                done = true;
+        return new Promise((resolve, reject) => {
+            const request = https.get(`https://api.github.com/repos/${global.__owner}/${global.__repo}/tags`, {
+                headers: { "User-Agent": "Node.js" },
+            }, (response) => {
+                let data = "";
+                response.setEncoding('utf8');
+                response.on("data", chunk => data += chunk);
+                response.on("end", () => {
+                    if (response.statusCode !== 200) {
+                        return reject(new Error(`GitHub returned HTTP ${response.statusCode}`));
+                    }
+                    try {
+                        const tags = JSON.parse(data);
+                        const latestTag = Array.isArray(tags) && tags[0] && tags[0].name;
+                        if (typeof latestTag !== 'string' || !latestTag) {
+                            return reject(new Error('GitHub returned no release tags'));
+                        }
+                        resolve(latestTag);
+                    } catch (error) {
+                        reject(error);
+                    }
+                });
             });
-        }).on("error", () => {
-            latestTag = "";
-            done = true;
+            request.setTimeout(5000, () => request.destroy(new Error('GitHub version check timed out')));
+            request.on('error', reject);
         });
-
-        deasync.loopWhile(() => !done); // Block execution until done
-        return latestTag;
     }
 
     static update() {
@@ -73,6 +74,11 @@ class System {
                 path.join(config.getScriptPath(), "update.sh"),
                 {
                     cwd: config.getProjectBasePath(),
+                },
+                (error, stdout, stderr) => {
+                    if (error) {
+                        console.error(`Update failed: ${stderr || error.message}`);
+                    }
                 }
             )
         }

@@ -48,8 +48,8 @@ class ModeSlide {
         ms.directories = parseArray(data, "directories");
         ms.doRandom = "doRandom" in data ? data["doRandom"] : false;
         ms.showNames = "showNames" in data ? data["showNames"] : false;
-        ms.timePerSlide = parseInteger(data, "timePerSlide", 30);
-        ms.transitionTime = parseInteger(data, "transitionTime", 200);
+        ms.timePerSlide = parseInteger(data, "timePerSlide", 30, 5, 300);
+        ms.transitionTime = parseInteger(data, "transitionTime", 200, 0, 1000);
         return ms;
     }
 
@@ -58,8 +58,8 @@ class ModeSlide {
         ms.directories = parseArray(data, "SLIDE_DIRS");
         ms.doRandom = "SLIDE_RANDOM" in data ? data["SLIDE_RANDOM"] == "on" : false;
         ms.showNames = "SLIDE_NAMES" in data ? data["SLIDE_NAMES"] == "on" : false;
-        ms.timePerSlide = parseInteger(data, "SLIDE_IMAGE_TIME", 30);
-        ms.transitionTime = parseInteger(data, "SLIDE_TRANSITION_TIME", 200);
+        ms.timePerSlide = parseInteger(data, "SLIDE_IMAGE_TIME", 30, 5, 300);
+        ms.transitionTime = parseInteger(data, "SLIDE_TRANSITION_TIME", 200, 0, 1000);
         return ms;
     }
 
@@ -90,8 +90,8 @@ class SchedulingInformation {
         }
         si.holidays = "HOLIDAY_SELECTION" in data ? data["HOLIDAY_SELECTION"] : "ignore";
         si.startTime = parseTime(data, "START_TIME");
-        si.hours = parseInteger(data, "DURATION_HOURS", 0);
-        si.minutes = parseInteger(data, "DURATION_MINUTES", 0);
+        si.hours = parseInteger(data, "DURATION_HOURS", 0, 0, 23);
+        si.minutes = parseInteger(data, "DURATION_MINUTES", 0, 0, 59);
         return si;
     }
 }
@@ -132,8 +132,11 @@ class SlideshowDuration {
 
     static FromData(data) {
         var duration = new SlideshowDuration();
-        duration.hours = parseInteger(data, "SLIDE_SHOW_HOURS", 0);
-        duration.minutes = parseInteger(data, "SLIDE_SHOW_MINUTES", 0);
+        duration.hours = parseInteger(data, "SLIDE_SHOW_HOURS", 0, 0, Number.MAX_SAFE_INTEGER);
+        const minutes = parseInteger(data, "SLIDE_SHOW_MINUTES", 0, 0, 1439);
+        const totalMinutes = duration.hours * 60 + minutes;
+        duration.hours = Math.floor(totalMinutes / 60);
+        duration.minutes = totalMinutes % 60;
         return duration;
     }
 }
@@ -157,21 +160,23 @@ function parseTime(data, entry) {
     const def = new Time(0, 0);
     if (data === undefined || !(entry in data))
         return def;
-    var time = data[entry];
-    var hour = parseInt(time.split(":")[0], 10)
-    var minute = parseInt(time.split(":")[1], 10)
-    if (isNaN(hour) || isNaN(minute))
+    const match = typeof data[entry] === 'string' && data[entry].match(/^(\d{2}):(\d{2})$/);
+    if (!match)
+        return def;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59)
         return def;
     return new Time(hour, minute);
 }
 
-function parseInteger(data, entry, def) {
+function parseInteger(data, entry, def, min, max) {
     if (data === undefined || !(entry in data))
         return def;
-    var time = parseInt(data[entry], 10)
-    if (isNaN(time) || time <= 0)
+    const value = Number(data[entry]);
+    if (!Number.isSafeInteger(value) || value < min || value > max)
         return def;
-    return time;
+    return value;
 }
 
 module.exports = {
