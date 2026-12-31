@@ -37,6 +37,9 @@ router.get('/image', (req, res) => {
     });
 });
 
+// Deleting many images at once sends a long list of names
+router.use('/folders', express.json({ limit: '1mb' }));
+
 router.post('/folders', (req, res) => {
     storage.createFolder(req.body?.name);
     res.status(201).end();

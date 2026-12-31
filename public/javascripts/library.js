@@ -4,6 +4,20 @@
     const MAX_FILE_SIZE = 32 * 1024 * 1024;
     const FILE_PATTERN = /\.(jpe?g|png)$/i;
     const FOLDER_SEARCH_THRESHOLD = 8;
+    const VIEWER_TOOLBAR_LABELS = {
+        '.viewer-zoom-in': 'ZoomIn',
+        '.viewer-zoom-out': 'ZoomOut',
+        '.viewer-one-to-one': 'ActualSize',
+        '.viewer-reset': 'Reset',
+        '.viewer-prev': 'Previous',
+        '.viewer-play': 'Play',
+        '.viewer-next': 'Next',
+        '.viewer-rotate-left': 'RotateLeft',
+        '.viewer-rotate-right': 'RotateRight',
+        '.viewer-flip-horizontal': 'FlipHorizontal',
+        '.viewer-flip-vertical': 'FlipVertical',
+        '.viewer-save': 'Save',
+    };
 
     const images = JSON.parse(document.getElementById('library').dataset.images);
     const grid = document.getElementById('photos');
@@ -85,6 +99,13 @@
         if (!viewer || !viewer.viewer) {
             return;
         }
+        for (const [selector, key] of Object.entries(VIEWER_TOOLBAR_LABELS)) {
+            const label = ui.t(key);
+            viewer.viewer.querySelectorAll(selector).forEach((button) => {
+                button.title = label;
+                button.setAttribute('aria-label', label);
+            });
+        }
         const resetButton = viewer.viewer.querySelector('.viewer-reset');
         bindToolbarKey(resetButton, () => {
             if (viewer && !saving) {
@@ -103,9 +124,6 @@
             icon.setAttribute('aria-hidden', 'true');
             saveButton.replaceChildren(icon);
         }
-        const label = ui.t('Save');
-        saveButton.title = label;
-        saveButton.setAttribute('aria-label', label);
         bindToolbarKey(saveButton, saveCurrentTransform);
 
         const dirty = !!getPendingTransform();
@@ -140,7 +158,9 @@
             }
             const version = Math.max(Date.now(), lastVersion + 1);
             lastVersion = version;
-            imageVersions.set(imageVersionKey(targetFolder, targetImage), version);
+            if (exists(targetFolder)) {
+                imageVersions.set(imageVersionKey(targetFolder, targetImage), version);
+            }
 
             if (folder === targetFolder) {
                 const photoButton = Array.from(grid.querySelectorAll('.photo'))
@@ -507,8 +527,11 @@
             return;
         }
         const target = folder;
+        const deletedNames = [...selected];
         $('#delete-selected').prop('disabled', true);
-        await ui.sendJson('DELETE', imagesUrl(target), { names: [...selected] });
+        if (await ui.sendJson('DELETE', imagesUrl(target), { names: deletedNames })) {
+            deletedNames.forEach((image) => imageVersions.delete(imageVersionKey(target, image)));
+        }
         await refreshFolder(target);
         setSelecting(false);
     }

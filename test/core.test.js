@@ -760,7 +760,7 @@ test('image transform API matches CSS rotate/flip order, invalidates thumbnails,
         res.__ = (key) => key;
         next();
     };
-    const url = await serve(t, express().use(express.json(), translate, libraryRouter));
+    const url = await serve(t, express().use(translate, libraryRouter));
     const patch = async (route, rawBody) => {
         const response = await fetch(url + route, {
             method: 'PATCH',
@@ -904,13 +904,14 @@ test('image transform API matches CSS rotate/flip order, invalidates thumbnails,
         { flipHorizontal: 'yes' },
         { flipVertical: 1 },
         [],
+        'null',
+        '{invalid',
     ]) {
         assert.deepEqual(
             await patch('/folders/transform/images/grid.png', invalidBody),
             [400, { error: 'RequestInvalid' }]
         );
     }
-    // Raw JSON null is rejected by express.json() before libraryRouter's error handler
     for (const invalidOptions of [undefined, null, 'invalid', 123]) {
         await assert.rejects(
             () => storage.transformImage('transform', 'grid.png', invalidOptions),
