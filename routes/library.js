@@ -78,11 +78,17 @@ router.route('/folders/:folder/images')
         res.status(204).end();
     });
 
-router.get('/folders/:folder/images/:image', (req, res) => {
-    const { folder, image } = req.params;
-    storage.requireImage(folder, image);
-    res.sendFile(image, { root: storage.getFolderPath(folder) });
-});
+router.route('/folders/:folder/images/:image')
+    .get((req, res) => {
+        const { folder, image } = req.params;
+        storage.requireImage(folder, image);
+        res.sendFile(image, { root: storage.getFolderPath(folder) });
+    })
+    .patch(async (req, res) => {
+        const { folder, image } = req.params;
+        await storage.transformImage(folder, image, req.body);
+        res.status(204).end();
+    });
 
 router.get('/folders/:folder/thumbnails/:image', async (req, res) => {
     const thumbnailPath = await storage.getThumbnailPath(req.params.folder, req.params.image);

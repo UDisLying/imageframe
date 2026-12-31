@@ -10,6 +10,12 @@
     const folderInput = document.getElementById('folder-name');
     const folderModal = bootstrap.Modal.getOrCreateInstance('#folder-modal');
     const selected = new Set();
+    const imageVersions = new Map();
+    const imageVersionKey = (folderName, imageName) => `${folderName}\0${imageName}`;
+    const imageVersionQuery = (folderName, imageName) => {
+        const version = imageVersions.get(imageVersionKey(folderName, imageName));
+        return version ? '?v=' + version : '';
+    };
     const exists = (name) => Object.hasOwn(images, name);
     const folderNames = () => Object.keys(images).sort();
     const folderUrl = (name) => '/folders/' + encodeURIComponent(name);
@@ -18,6 +24,8 @@
         .find(exists) || folderNames()[0];
     let selecting = false;
     let viewer = null;
+    let saving = false;
+    let lastVersion = 0;
     let visibleImages = [];
     let queue = [];
     let retryFolder = null;
@@ -45,6 +53,121 @@
         renderPhotos();
     }
 
+    function getPendingTransform() {
+        const imageData = viewer?.imageData;
+        if (!viewer || !viewer.isShown || !viewer.viewed || !imageData) {
+            return null;
+        }
+        const rotate = ((Math.round(imageData.rotate || 0) % 360) + 360) % 360;
+        const flipHorizontal = (imageData.scaleX ?? 1) < 0;
+        const flipVertical = (imageData.scaleY ?? 1) < 0;
+        if (rotate === 0 && !flipHorizontal && !flipVertical) {
+            return null;
+        }
+        return { rotate, flipHorizontal, flipVertical };
+    }
+
+    function bindToolbarKey(button, handler) {
+        if (!button || button.dataset.keyBound) {
+            return;
+        }
+        button.dataset.keyBound = 'true';
+        button.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                event.stopPropagation();
+                handler();
+            }
+        });
+    }
+
+    function updateSaveButton() {
+        if (!viewer || !viewer.viewer) {
+            return;
+        }
+        const resetButton = viewer.viewer.querySelector('.viewer-reset');
+        bindToolbarKey(resetButton, () => {
+            if (viewer && !saving) {
+                viewer.reset();
+                updateSaveButton();
+            }
+        });
+
+        const saveButton = viewer.viewer.querySelector('.viewer-save');
+        if (!saveButton) {
+            return;
+        }
+        if (!saveButton.querySelector('i.bi-floppy')) {
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-floppy';
+            icon.setAttribute('aria-hidden', 'true');
+            saveButton.replaceChildren(icon);
+        }
+        const label = ui.t('Save');
+        saveButton.title = label;
+        saveButton.setAttribute('aria-label', label);
+        bindToolbarKey(saveButton, saveCurrentTransform);
+
+        const dirty = !!getPendingTransform();
+        saveButton.classList.toggle('is-dirty', dirty && !saving);
+        saveButton.classList.toggle('is-saving', saving);
+        saveButton.setAttribute('aria-disabled', String(!dirty || saving));
+        saveButton.setAttribute('aria-busy', String(saving));
+    }
+
+    async function saveCurrentTransform() {
+        const transform = getPendingTransform();
+        if (!viewer || !transform || saving) {
+            return;
+        }
+        const targetFolder = folder;
+        const targetIndex = viewer.index;
+        const targetImage = visibleImages[targetIndex];
+        if (!targetImage) {
+            return;
+        }
+
+        saving = true;
+        updateSaveButton();
+        try {
+            const saved = await ui.sendJson(
+                'PATCH',
+                imagesUrl(targetFolder) + '/' + encodeURIComponent(targetImage),
+                transform
+            );
+            if (!saved) {
+                return;
+            }
+            const version = Math.max(Date.now(), lastVersion + 1);
+            lastVersion = version;
+            imageVersions.set(imageVersionKey(targetFolder, targetImage), version);
+
+            if (folder === targetFolder) {
+                const photoButton = Array.from(grid.querySelectorAll('.photo'))
+                    .find((item) => item.dataset.name === targetImage);
+                const thumb = photoButton?.querySelector('img');
+                if (thumb) {
+                    const query = '?v=' + version;
+                    thumb.src = folderUrl(targetFolder) + '/thumbnails/' + encodeURIComponent(targetImage) + query;
+                    thumb.dataset.original = imagesUrl(targetFolder) + '/' + encodeURIComponent(targetImage) + query;
+                }
+            }
+
+            if (viewer && viewer.isShown && folder === targetFolder) {
+                // Avoid viewer.update(): with navbar disabled it computes index - changedIndex === 0 and jumps to image 0
+                viewer.initList(viewer.index);
+                if (visibleImages[viewer.index] === targetImage) {
+                    viewer.viewed = false;
+                    viewer.view(viewer.index);
+                }
+            }
+            ui.toast(ui.t('Saved'));
+        } finally {
+            saving = false;
+            updateSaveButton();
+        }
+    }
+
     function renderPhotos() {
         const all = images[folder] || [];
         const query = $('#photo-search').val().trim().toLocaleLowerCase();
@@ -63,10 +186,11 @@
         grid.replaceChildren(...visibleImages.map((image) => {
             const item = document.createElement('li');
             const button = $('<button type="button" class="photo">').attr('data-name', image)[0];
-            const imagePath = imagesUrl(folder) + '/' + encodeURIComponent(image);
+            const versionQuery = imageVersionQuery(folder, image);
+            const imagePath = imagesUrl(folder) + '/' + encodeURIComponent(image) + versionQuery;
             $('<img loading="lazy">')
                 .attr({
-                    src: folderUrl(folder) + '/thumbnails/' + encodeURIComponent(image),
+                    src: folderUrl(folder) + '/thumbnails/' + encodeURIComponent(image) + versionQuery,
                     'data-original': imagePath,
                     alt: image,
                 })
@@ -88,7 +212,50 @@
             viewer = null;
         }
         if (!selecting && visibleImages.length > 0) {
-            viewer = new Viewer(grid, { navbar: false, url: 'data-original' });
+            viewer = new Viewer(grid, {
+                navbar: false,
+                url: 'data-original',
+                toolbar: {
+                    zoomIn: 1,
+                    zoomOut: 1,
+                    oneToOne: 1,
+                    reset: {
+                        show: 1,
+                        click() {
+                            if (viewer && !saving) {
+                                viewer.reset();
+                                updateSaveButton();
+                            }
+                        },
+                    },
+                    prev: 1,
+                    play: 1,
+                    next: 1,
+                    rotateLeft: 1,
+                    rotateRight: 1,
+                    flipHorizontal: 1,
+                    flipVertical: 1,
+                    save: {
+                        show: 1,
+                        click: saveCurrentTransform,
+                    },
+                },
+                ready: updateSaveButton,
+                viewed: updateSaveButton,
+                rotate(event) {
+                    if (saving) {
+                        event.preventDefault();
+                    }
+                },
+                scale(event) {
+                    if (saving) {
+                        event.preventDefault();
+                    }
+                },
+                rotated: updateSaveButton,
+                scaled: updateSaveButton,
+                hidden: updateSaveButton,
+            });
         }
         updateSelection();
     }
@@ -186,6 +353,13 @@
         images[name] = previous ? images[previous] : [];
         if (previous) {
             delete images[previous];
+            const prefix = previous + '\0';
+            for (const [key, version] of [...imageVersions]) {
+                if (key.startsWith(prefix)) {
+                    imageVersions.delete(key);
+                    imageVersions.set(name + '\0' + key.slice(prefix.length), version);
+                }
+            }
             if (retryFolder === previous) {
                 retryFolder = name;
             }
@@ -208,6 +382,12 @@
 
         const position = folderNames().indexOf(name);
         delete images[name];
+        const prefix = name + '\0';
+        for (const key of [...imageVersions.keys()]) {
+            if (key.startsWith(prefix)) {
+                imageVersions.delete(key);
+            }
+        }
         const names = folderNames();
         if (retryFolder === name || names.length === 0) {
             queueFiles([]);
